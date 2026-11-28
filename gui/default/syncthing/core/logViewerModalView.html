@@ -8,7 +8,7 @@
 
       <div id="log-viewer-log" class="tab-pane in active">
         <label translate ng-if="logging.logEntries.length == 0">Loading...</label>
-        <textarea id="logViewerText" class="form-control" rows="20" ng-if="logging.logEntries.length != 0" readonly style="font-family: Consolas, monospace; font-size: 11px; overflow: auto;">{{ logging.content() }}</textarea>
+        <textarea aria-label="{{'Log contents' | translate}}" id="logViewerText" class="form-control" rows="20" ng-if="logging.logEntries.length != 0" readonly style="font-family: Consolas, monospace; font-size: 11px; overflow: auto;">{{ logging.content() }}</textarea>
         <a href="" translate class="help-block" ng-style="{'visibility': logging.paused ? 'visible' : 'hidden'}" ng-click="logging.scrollToBottom()" style="text-decoration: none">Log tailing paused. Scroll to the bottom to continue.</a>
       </div>
 
@@ -19,7 +19,7 @@
             <tr ng-repeat="(key, level) in logging.facilities.levels">
               <td>{{ logging.facilities.packages[key] }} (<code>{{ key }}</code>)</td>
               <td class="form-group">
-                <select class="form-control" ng-model="logging.facilities.levels[key]" ng-change="logging.onFacilityChange()" ng-disabled="logging.facilities.updating">
+                <select class="form-control" ng-model="logging.facilities.levels[key]" aria-label="{{logging.facilities.packages[key]}} ({{key}})" ng-change="logging.onFacilityChange()" ng-disabled="logging.facilities.updating">
                   <option value="DEBUG" translate>Debug</option>
                   <option value="INFO" translate>Info</option>
                   <option value="WARN" translate>Warning</option>

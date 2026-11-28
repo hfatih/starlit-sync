@@ -10,7 +10,7 @@ Temel sürüm **Syncthing v2.1.7**. Starlit Sync ile standart Syncthing birbirin
 
 ## Neler değişti?
 
-- Yumuşak pembe vurgulu koyu arayüz; anlık aktarım hızları, klasör yolları ve eşitleme yönleri tek bakışta görünür.
+- Ana ekran, cihaz/klasör pencereleri, ayarlar, günlükler, uyarılar, sürüm geçmişi ve girişte aynı yumuşak pembe arayüz. Masaüstü menüsü sık kullanılan işlemleri erişilebilir tutar; dar ekranlarda üst menü korunur.
 - Cihaz adı, hız profilleri, özel sınırlar ve yerel ağ sınırı için **Kolay ayarlar**.
 - **Çift yönlü**, **yalnız gönder** ve **yalnız al** seçenekleri için açık açıklamalar; otomatik değişiklik algılama ve sürümleme aynı ekranda.
 - Syncthing'in paylaşım, şifreleme, kimlik doğrulama ve gelişmiş ayarları kullanılabilir durumda.
@@ -18,6 +18,15 @@ Temel sürüm **Syncthing v2.1.7**. Starlit Sync ile standart Syncthing birbirin
 - Syncthing'den ayrı ayar klasörü ve fork'un üzerine yazmayı önleyen güncelleme davranışı.
 
 ![Kolay ayarlar](docs/screenshots/easy-settings.png)
+
+<details>
+<summary>Klasör, cihaz ve gelişmiş ayarlar</summary>
+
+![Klasör ayarları](docs/screenshots/folder-settings.png)
+![Cihaz ayarları](docs/screenshots/device-settings.png)
+![Gelişmiş ayarlar](docs/screenshots/advanced-settings.png)
+
+</details>
 
 ## Windows'ta başla
 
@@ -73,7 +82,7 @@ go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
 Linux/macOS:
 
 ```sh
-go run build.go -no-upgrade -version v2.1.7-starlit.1 build syncthing
+go run build.go -no-upgrade -version v2.1.7-starlit.2 build syncthing
 ./starlit-sync serve
 ```
 
@@ -87,7 +96,7 @@ go generate ./lib/api/auto
 go test -parallel 1 ./lib/config ./lib/locations ./lib/api ./lib/assets ./lib/build
 ```
 
-GitHub Actions bu kontrolleri çalıştırır ve Linux/Windows paketlerini üretir. [Doğrulama notları](docs/VERIFICATION.md), gerçek arayüz testlerini ve resmi Syncthing uygulamasıyla yapılan uyumluluk sınamalarını açıklar.
+GitHub Actions bu kontrolleri çalıştırır, Linux/Windows paketlerini üretir ve 41 kontrole sahip gömülü arayüz testini Linux üzerinde çalıştırır. On dokuz pencere ve ana form sekmeleri masaüstü/mobil boyutlarında; klavye, görünür pencere düğmeleri, tema değişimi ve giriş akışıyla birlikte sınanır. [Doğrulama notları](docs/VERIFICATION.md), gerçek arayüz testlerini ve resmi Syncthing uygulamasıyla yapılan uyumluluk sınamalarını açıklar.
 
 İsteğe bağlı bütünleşme kontrolleri:
 

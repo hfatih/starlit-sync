@@ -10,7 +10,7 @@ Based on **Syncthing v2.1.7**. Starlit Sync and standard Syncthing can connect t
 
 ## What changed
 
-- A cohesive dark workspace with a soft pink accent, live transfer rates, folder paths and sync directions visible at a glance.
+- One consistent soft pink interface across the workspace, device and folder dialogs, settings, logs, alerts, version history and login. Desktop navigation keeps common actions within reach; compact screens keep the original top menu.
 - **Easy settings** for device name, speed presets, custom limits and local network limits.
 - Plain descriptions for **two-way**, **send-only** and **receive-only** folders, alongside change detection and file versioning.
 - The complete Syncthing sharing, encryption, authentication and advanced configuration tools remain available.
@@ -18,6 +18,15 @@ Based on **Syncthing v2.1.7**. Starlit Sync and standard Syncthing can connect t
 - A separate Starlit configuration directory and disabled upstream binary upgrades.
 
 ![Easy settings](docs/screenshots/easy-settings.png)
+
+<details>
+<summary>Folder, device and advanced settings</summary>
+
+![Folder settings](docs/screenshots/folder-settings.png)
+![Device settings](docs/screenshots/device-settings.png)
+![Advanced settings](docs/screenshots/advanced-settings.png)
+
+</details>
 
 ## Get started on Windows
 
@@ -73,7 +82,7 @@ go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
 On Linux/macOS:
 
 ```sh
-go run build.go -no-upgrade -version v2.1.7-starlit.1 build syncthing
+go run build.go -no-upgrade -version v2.1.7-starlit.2 build syncthing
 ./starlit-sync serve
 ```
 
@@ -87,7 +96,7 @@ go generate ./lib/api/auto
 go test -parallel 1 ./lib/config ./lib/locations ./lib/api ./lib/assets ./lib/build
 ```
 
-GitHub Actions runs these checks and builds Linux/Windows artifacts. [Verification notes](docs/VERIFICATION.md) describe real headless-browser tests and interoperability checks against the official Syncthing executable.
+GitHub Actions runs these checks, builds Linux/Windows artifacts, and runs the complete 41-check embedded UI suite on Linux. Nineteen dialogs and all main form tabs are checked across desktop/mobile sizes, including keyboard operation, persistent dialog actions, theme changes and authentication. [Verification notes](docs/VERIFICATION.md) describe real headless-browser tests and interoperability checks against the official Syncthing executable.
 
 Optional integration scripts:
 

@@ -1,4 +1,4 @@
-<div class="modal fade" tabindex="-1" ng-attr-data-backdrop="{{ closeable == 'yes' ? true : 'static' }}" ng-attr-data-keyboard="{{ closeable == 'yes' ? true : false }}">
+<div class="modal fade" role="dialog" aria-modal="true" aria-label="{{heading}}" tabindex="-1" ng-attr-data-backdrop="{{ closeable == 'yes' ? true : 'static' }}" ng-attr-data-keyboard="{{ closeable == 'yes' ? true : false }}">
   <!--
   // Copyright (C) 2014 The Syncthing Authors.
   //
@@ -9,12 +9,13 @@
   <div class="modal-dialog {{ large == 'yes' ? 'modal-lg' : '' }}">
     <div class="modal-content">
       <div class="modal-header {{status == 'default' ? '' : 'alert alert-'+status }}">
-        <h4 class="modal-title">
+        <button ng-if="closeable == 'yes'" type="button" class="close starlit-modal-close" data-dismiss="modal" aria-label="{{'Close' | translate}}"><span aria-hidden="true">&times;</span></button>
+        <h2 class="modal-title">
           <div ng-if="icon" class="panel-icon">
-            <span class="{{icon}}"></span>
+            <span class="{{icon}}" aria-hidden="true"></span>
           </div>
           {{heading}}
-        </h4>
+        </h2>
       </div>
       <div ng-transclude></div>
     </div>

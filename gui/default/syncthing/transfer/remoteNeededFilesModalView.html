@@ -5,14 +5,14 @@
     </div>
     <div ng-if="sizeOf(remoteNeed) > 0">
       <div class="panel panel-default" ng-repeat="folder in remoteNeedFolders" ng-if="remoteNeed[folder] && remoteNeed[folder].files.length > 0">
-        <button class="btn panel-heading" data-toggle="collapse" data-target="#remoteNeed-{{$index}}" aria-expanded="false">
+        <button class="btn panel-heading" data-toggle="collapse" data-target="#remoteNeed-{{$index}}" ng-attr-aria-expanded="{{remoteNeedFolders.length === 1}}" aria-controls="remoteNeed-{{$index}}">
           <h4 class="panel-title">
             <span>{{folderLabel(folder)}}</span>
           </h4>
         </button>
-        <div id="remoteNeed-{{$index}}" class="panel-collapse" ng-class="{collapse: sizeOf(remoteNeedFolders) > 1}">
+        <div id="remoteNeed-{{$index}}" class="panel-collapse collapse" ng-class="{in: remoteNeedFolders.length === 1}">
           <div class="panel-body less-padding">
-            <table class="table table-striped">
+            <div class="starlit-table-scroll" role="region" aria-label="{{'Out of Sync Items' | translate}}" tabindex="0"><table class="table table-striped">
               <thead>
                 <tr>
                   <th translate>Path</th>
@@ -28,7 +28,7 @@
                 <td ng-if="file.modifiedBy">{{friendlyNameFromShort(file.modifiedBy)}}</td>
                 <td ng-if="!file.modifiedBy"><span translate>Unknown</span></td>
               </tr>
-            </table>
+            </table></div>
 
             <dir-pagination-controls on-page-change="refreshRemoteNeed(folder, newPageNumber, remoteNeed[folder].perpage)" pagination-id="'remoteNeed-' + folder"></dir-pagination-controls>
             <ul class="pagination pull-right">

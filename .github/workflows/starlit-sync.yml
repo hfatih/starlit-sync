@@ -27,7 +27,18 @@ jobs:
       - run: go test -parallel 1 ./lib/config ./lib/locations ./lib/api ./lib/assets ./lib/build
       - if: runner.os == 'Windows'
         run: go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
-      - run: go run build.go -no-upgrade -version v2.1.7-starlit.1 build syncthing
+      - run: go run build.go -no-upgrade -version v2.1.7-starlit.2 build syncthing
+      - name: Verify the complete embedded UI
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/starlit-ui-tools/node_modules/playwright
+          STARLIT_BINARY: starlit-sync
+        run: |
+          npm install --prefix "$RUNNER_TEMP/starlit-ui-tools" --no-save --package-lock=false --ignore-scripts playwright@1.62.0
+          node "$RUNNER_TEMP/starlit-ui-tools/node_modules/playwright/cli.js" install --with-deps chromium
+          export CHROME_PATH="$(node -e 'console.log(require(process.env.PLAYWRIGHT_MODULE).chromium.executablePath())')"
+          node script/starlit-ui-check.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: starlit-sync-${{ matrix.os }}
@@ -39,3 +50,8 @@ jobs:
             docs/screenshots/
             LICENSE
             AUTHORS
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Linux'
+        with:
+          name: starlit-sync-ui-report
+          path: qa-artifacts/

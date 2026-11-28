@@ -37,8 +37,8 @@ const api = async (endpoint, method = 'GET', data) => {
     return response.status === 204 ? null : response.json().catch(() => null);
 };
 const check = async (name, run) => {
-    try { await run(); result.checks.push({ name, passed: true }); }
-    catch (error) { result.checks.push({ name, passed: false, error: error.message }); }
+    try { await run(); result.checks.push({ name, passed: true }); console.log('PASS '+name); }
+    catch (error) { result.checks.push({ name, passed: false, error: error.message }); console.log('FAIL '+name+': '+error.message.split('\n')[0]); }
 };
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 let browser;
@@ -53,7 +53,7 @@ let browser;
         const configBefore = JSON.stringify(initial);
         browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
         const context = await browser.newContext({ locale: 'tr-TR', viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
-        await context.addInitScript(() => localStorage.setItem('SYN_LANG', 'tr'));
+        await context.addInitScript(() => { try { localStorage.setItem('SYN_LANG', 'tr'); } catch {} });
         const page = await context.newPage();
         page.setDefaultTimeout(10000);
         page.on('pageerror', e => result.errors.push(e.message));
@@ -64,7 +64,7 @@ let browser;
         await check('startup has no JavaScript errors', async () => { assert.deepEqual([...new Set(result.errors)], []); });
         await check('Starlit theme and live status favicon load', async () => {
             assert.match(await page.title(), /Starlit Sync/);
-            assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(9, 9, 11)');
+            assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(16, 13, 19)');
             assert.equal(await page.locator('html').getAttribute('lang'), 'tr');
             const href = await page.locator('link[rel="shortcut icon"]').getAttribute('href');
             assert.match(href, /starlit-(default|notify|pause|sync)\.svg/);
@@ -179,6 +179,237 @@ let browser;
             assert.equal(await page.locator('#settings [ng-click="saveSettings()"]').isVisible(), true);
             await page.screenshot({ path: path.join(outDir, 'mobile.png'), fullPage: false });
         });
+
+        await page.locator('#settings .modal-footer [data-dismiss="modal"]').click();
+        await page.locator('#settings').waitFor({ state: 'hidden' });
+        await page.reload(); await page.locator('.starlit-toolbar').waitFor();
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await check('desktop navigation has labeled core actions', async () => {
+            await page.locator('.starlit-sidebar').waitFor({state:'visible'});
+            assert.equal(await page.locator('.starlit-sidebar').isVisible(), true);
+            for (const action of ['showSettings()', 'addFolder()', 'addDevice()', 'logging.show()']) {
+                assert.equal(await page.locator('.starlit-sidebar [ng-click="' + action + '"]').isVisible(), true);
+            }
+        });
+        const openSurface = async mode => {
+            await page.evaluate(mode => {
+                const s = angular.element(document.documentElement).scope();
+                s.$apply(() => {
+                    const folder = s.folderList().find(f => f.type !== 'receiveencrypted');
+                    switch(mode) {
+                        case 'settings': s.showSettings(); break;
+                        case 'editFolder': s.editFolderExisting(folder); break;
+                        case 'editDevice': s.addDevice(); break;
+                        case 'idqr': s.showDeviceIdentification(s.thisDevice()); break;
+                        case 'about': s.about.show(); break;
+                        case 'advanced': s.advanced(); break;
+                        case 'logViewer': s.logging.show(); break;
+                        case 'globalChanges': s.globalChanges(); break;
+                        case 'restoreVersions': s.restoreVersions.show(folder.id); break;
+                        case 'needed': s.showNeed(folder.id); break;
+                        case 'failed': s.showFailed(folder.id); break;
+                        case 'localChanged': s.showLocalChanged(folder.id, folder.type); break;
+                        case 'connectivity-status': s.showListenerStatus(); break;
+                        case 'share-device-id-dialog': s.currentDevice = s.thisDevice(); s.shareDeviceIdDialog('email'); break;
+                        case 'remove-folder-confirmation': s.currentFolder = folder; $('#remove-folder-confirmation').modal('show'); break;
+                        case 'remove-device-confirmation': s.currentDevice = s.thisDevice(); $('#remove-device-confirmation').modal('show'); break;
+                        case 'restore-versions-confirmation': $('#restore-versions-confirmation').modal('show'); break;
+                        case 'remoteNeed':
+                            s.remoteNeedDevice = s.thisDevice(); s.remoteNeedFolders = [folder.id];
+                            s.remoteNeed = {}; s.remoteNeed[folder.id] = { files: [{name:'long-path/'+'a'.repeat(90)+'.txt',size:1024,modified:'2026-11-28T00:00:00Z'}],perpage:10,page:1 };
+                            $('#remoteNeed').modal('show'); break;
+
+                        case 'urPreview': s.reportDataPreview = { example: 'local visual fixture' }; $('#urPreview').modal('show'); break;
+                    }
+                });
+            }, mode);
+            const modal = page.locator('#' + mode);
+            await modal.waitFor({ state: 'visible' });
+            return modal;
+        };
+        const closeSurface = async modal => {
+            const close = modal.locator('.modal-header [data-dismiss="modal"]');
+            if (await close.count()) await close.click();
+            else await modal.locator('.modal-footer [data-dismiss="modal"]').last().click();
+            await modal.waitFor({ state: 'hidden' });
+        };
+        const modes = ['settings','editFolder','editDevice','idqr','about','advanced','logViewer','globalChanges','restoreVersions','needed','urPreview','failed','localChanged','connectivity-status','share-device-id-dialog','remove-folder-confirmation','remove-device-confirmation','restore-versions-confirmation','remoteNeed'];
+        for (const mode of modes) {
+            await check(mode + ' dialog has a name, header close and bounded desktop/mobile layout', async () => {
+                let modal;
+                try {
+                    modal = await openSurface(mode);
+                    assert.equal(await modal.getAttribute('role'), 'dialog');
+                    assert.ok((await modal.getAttribute('aria-label')) || (await modal.getAttribute('aria-labelledby')));
+                    assert.equal(await modal.locator('.modal-header [data-dismiss="modal"]').count(), 1);
+                    for (const width of [1440, 1024, 768, 375]) {
+                        await page.setViewportSize({ width, height: width === 768 ? 540 : 800 });
+                        const dimensions = await modal.evaluate(el => {
+                            const content = el.querySelector('.modal-content').getBoundingClientRect();
+                            const footer = el.querySelector('.modal-footer').getBoundingClientRect();
+                            const body = el.querySelector('.modal-body');
+                            return { left: content.left, right: content.right, top: content.top, bottom: footer.bottom, width: innerWidth, height: innerHeight, overflow: body.scrollWidth - body.clientWidth, details: [...body.querySelectorAll('*')].filter(n=>n.getBoundingClientRect().right>body.getBoundingClientRect().right).map(n=>n.tagName+'.'+n.className).slice(0,8) };
+                        });
+                        assert.ok(dimensions.left >= 0 && dimensions.right <= dimensions.width + 1, mode + ' horizontally overflows at ' + width);
+                        assert.ok(dimensions.top >= 0 && dimensions.bottom <= dimensions.height, mode + ' footer leaves viewport at ' + width);
+                        assert.ok(dimensions.overflow < 2, mode + ' body horizontally overflows at ' + width + ': '+JSON.stringify(dimensions));
+                    }
+                    await page.setViewportSize({ width:1440,height:1000 });
+                    await page.screenshot({ path:path.join(outDir,'surface-'+mode+'.png'),fullPage:false });
+                } finally { if (modal && await modal.isVisible()) await closeSurface(modal); }
+            });
+        }
+        await page.setViewportSize({ width:1440,height:900 });
+        await check('advanced sections support Enter and Space using native buttons', async () => {
+            const modal = await openSurface('advanced');
+            try {
+                const trigger = page.locator('#guiHeading button');
+                await trigger.focus(); await trigger.press('Enter');
+                await page.locator('#guiConfig.collapse.in').waitFor({state:'visible'});
+                assert.equal(await trigger.getAttribute('aria-expanded'),'true');
+                await trigger.press('Space');
+                await page.locator('#guiConfig').waitFor({state:'hidden'});
+            } finally { await closeSurface(modal); }
+        });
+        await check('settings, folder and device tabs retain named form fields', async () => {
+            const missing=[];
+            for(const mode of ['settings','editFolder','editDevice','logViewer','urPreview']) {
+                const modal=await openSurface(mode);
+                try {
+                    const tabs=modal.locator('.nav-tabs a[data-toggle="tab"]');
+                    const count=await tabs.count();
+                    for(let i=0;i<Math.max(1,count);i++) {
+                        if(count)await tabs.nth(i).click();
+                        const names=await modal.locator('input:visible:not([type="hidden"]), select:visible, textarea:visible').evaluateAll(inputs=>inputs.filter(el=>!el.labels?.length && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby')).map(el=>el.id||el.getAttribute('ng-model')||el.tagName));
+                        missing.push(...names.map(name=>mode+': '+name));
+                    }
+                } finally { await closeSurface(modal); }
+            }
+            assert.deepEqual(missing,[]);
+        });
+
+        await check('sharing password visibility is keyboard accessible and preserves its value',async()=>{
+            const modal=await openSurface('editDevice');
+            try {
+                await modal.locator('a[href="#device-sharing"]').click();
+                const folderID=await page.evaluate(()=>angular.element(document.documentElement).scope().folderList().find(folder=>folder.type==='receiveonly').id);
+                const checkbox=modal.locator('#sharedwith-'+folderID);
+                await checkbox.check();
+                const template=checkbox.locator('xpath=ancestor::share-template');
+                const password=template.locator('input[ng-model="encryptionPasswords[id]"]:visible');
+                await password.fill('temporary-ui-password');
+                const group=password.locator('xpath=ancestor::div[contains(@class,"input-group")]');
+                const toggle=group.locator('.starlit-password-toggle:not([disabled])');
+                await toggle.focus();await toggle.press('Enter');
+                assert.equal(await password.getAttribute('type'),'text');
+                assert.equal(await password.inputValue(),'temporary-ui-password');
+                await toggle.press('Space');
+                assert.equal(await password.getAttribute('type'),'password');
+                assert.equal(await password.inputValue(),'temporary-ui-password');
+            }finally{await closeSurface(modal);}
+        });
+        await check('every editor and settings tab fits narrow and wide screens', async () => {
+            for(const mode of ['settings','editFolder','editDevice','about','logViewer']) {
+                const modal=await openSurface(mode);
+                try {
+                    const tabs=modal.locator('.nav-tabs a[data-toggle="tab"]');
+                    for(const width of [1440,375]) {
+                        await page.setViewportSize({width,height:800});
+                        for(let i=0;i<await tabs.count();i++) {
+                            await tabs.nth(i).click();
+                            const data=await modal.evaluate(el=>{
+                                const body=el.querySelector('.modal-body'),footer=el.querySelector('.modal-footer').getBoundingClientRect();
+                                return {overflow:body.scrollWidth-body.clientWidth,footer:footer.bottom,height:innerHeight};
+                            });
+                            assert.ok(data.overflow < 2, mode+' tab '+i+' overflow at '+width);
+                            assert.ok(data.footer <= data.height, mode+' tab '+i+' footer at '+width);
+                        }
+                    }
+                } finally { await closeSurface(modal); }
+            }
+        });
+        await page.setViewportSize({width:1440,height:900});
+        await check('remote files accordion starts expanded consistently with one folder', async()=>{
+            const modal=await openSurface('remoteNeed');
+            try {
+                const trigger=modal.locator('button[data-toggle="collapse"]');
+                assert.equal(await trigger.getAttribute('aria-expanded'),'true');
+                assert.equal(await modal.locator('.panel-collapse').isVisible(),true);
+                await trigger.click();await modal.locator('.panel-collapse').waitFor({state:'hidden'});
+            } finally { await closeSurface(modal); }
+        });
+        await check('header Close still asks to discard unsaved settings',async()=>{
+            const modal=await openSurface('settings');
+            await modal.locator('#StarlitDeviceName').fill('unsaved-local-name');
+            await modal.locator('.modal-header [data-dismiss="modal"]').click();
+            await page.locator('#discard-changes-confirmation').waitFor({state:'visible'});
+            assert.equal(await modal.isVisible(),true);
+            await page.locator('#discard-changes-confirmation [ng-click="discardChangedSettings()"]').click();
+            await modal.waitFor({state:'hidden'});
+            assert.notEqual((await api('config')).devices.find(d=>d.deviceID===initial.devices[0].deviceID).name,'unsaved-local-name');
+        });
+        const navigateAfterRestart = async target => {
+            for(let attempt=0;attempt<30;attempt++) {
+                try { await target.goto(base); await target.locator('.starlit-toolbar, .starlit-login').first().waitFor({state:'visible',timeout:1500}); return; }
+                catch(error) { if(attempt===29)throw error;await delay(100); }
+            }
+        };
+        await check('alternate themes do not show an unstyled sidebar',async()=>{
+            const config=await api('config');config.gui.theme='light';await api('config','PUT',config);
+            await navigateAfterRestart(page);
+            assert.equal(await page.locator('.starlit-sidebar').count(),0);
+            config.gui.theme='starlit';await api('config','PUT',config);
+            await navigateAfterRestart(page);await page.locator('.starlit-sidebar').waitFor({state:'visible'});
+        });
+        await check('short desktop sidebar keeps its last action reachable',async()=>{
+            await page.setViewportSize({width:1280,height:540});
+            const last=page.locator('.starlit-sidebar-bottom button');
+            await last.scrollIntoViewIfNeeded();await last.focus();
+            const box=await last.boundingBox();assert.ok(box.y>=0 && box.y+box.height<=540);
+            await page.setViewportSize({width:1440,height:900});
+        });
+        await check('mobile menu actions keep accessible names',async()=>{
+            await page.setViewportSize({width:375,height:800});
+            for(const link of await page.locator('.navbar .dropdown-toggle:visible').all()) {
+                const name=(await link.getAttribute('aria-label')) || (await link.innerText()).trim();
+                assert.ok(name);
+            }
+            await page.screenshot({path:path.join(outDir,'dashboard-mobile.png'),fullPage:true});
+        });
+        await check('authentication page stays usable and login keeps the real workflow',async()=>{
+            await page.goto('about:blank');
+            const config=await api('config'); config.gui.user='starlit-ui-test';config.gui.password='local-ui-test-password';
+            await api('config','PUT',config);
+            const authContext=await browser.newContext({locale:'tr-TR',viewport:{width:375,height:800}});
+            try {
+                const authPage=await authContext.newPage();
+                const metadataStatuses=[];
+                authPage.on('response',response=>{if(response.url()===base+'/meta.js')metadataStatuses.push(response.status());});
+                authPage.on('pageerror',error=>result.errors.push(error.message));
+                authPage.on('console',message=>{
+                    if(message.type()!=='error' || message.text().startsWith('Failed to load resource:'))return;
+                    // Upstream intentionally denies metadata before login; verify its HTTP status below.
+                    if(message.text().includes(base+'/meta.js') && message.text().includes("MIME type ('text/plain')")) {
+                        result.expectedConsoleMessages=['Protected metadata is denied before login, as required by upstream authentication.'];
+                    } else result.errors.push(message.text().split('\n')[0]);
+                });
+                await navigateAfterRestart(authPage);
+                await authPage.locator('.starlit-login').waitFor({state:'visible'});
+                assert.ok(metadataStatuses.some(status=>status===401 || status===403));
+                assert.equal(await authPage.locator('.starlit-login input[autocomplete="username"]').getAttribute('autocomplete'),'username');
+                assert.equal(await authPage.locator('.starlit-login input[autocomplete="current-password"]').getAttribute('autocomplete'),'current-password');
+                assert.equal(await authPage.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
+                await authPage.screenshot({path:path.join(outDir,'login.png'),fullPage:false});
+                await authPage.locator('.starlit-login input[autocomplete="username"]').fill('starlit-ui-test');await authPage.locator('.starlit-login input[autocomplete="current-password"]').fill('local-ui-test-password');
+                await authPage.locator('.starlit-login #submit').click();await authPage.locator('.starlit-toolbar').waitFor({state:'visible'});
+                assert.ok(metadataStatuses.includes(200));
+            }finally{await authContext.close();config.gui.user='';config.gui.password='';await api('config','PUT',config);}
+        });
+
+        await navigateAfterRestart(page);
+        await page.setViewportSize({width:1440,height:1000});
+        await page.screenshot({path:path.join(outDir,'dashboard.png'),fullPage:true});
+
         result.errors = [...new Set(result.errors)];
     } finally {
         if (browser) await browser.close();
@@ -188,7 +419,7 @@ let browser;
         result.errors = [...new Set(result.errors)];
         result.passed = result.checks.every(c => c.passed) && !result.errors.length;
         fs.writeFileSync(path.join(outDir, 'ui-report.json'), JSON.stringify(result, null, 2));
-        console.log(JSON.stringify(result, null, 2));
+        console.log(JSON.stringify({passed:result.passed,total:result.checks.length,failures:result.checks.filter(c=>!c.passed),errors:result.errors},null,2));
         if (!result.passed) process.exitCode = 1;
     }
 })().catch(error => { console.error(error.message); process.exitCode = 1; });

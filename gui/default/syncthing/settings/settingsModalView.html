@@ -52,7 +52,7 @@
                 <div class="form-group" ng-class="{'has-error': settingsEditor.minHomeDiskFree.$invalid && settingsEditor.minHomeDiskFree.$dirty}">
                   <label class="col-xs-12" for="minHomeDiskFree"><span translate>Minimum Free Disk Space</span></label><br />
                   <div class="col-xs-9"><input name="minHomeDiskFree" id="minHomeDiskFree" class="form-control" type="number" ng-model="tmpOptions.minHomeDiskFree.value" required="" aria-required="true" min="0" step="0.01" /></div>
-                  <div class="col-xs-3"><select class="col-sm-3 form-control" ng-model="tmpOptions.minHomeDiskFree.unit">
+                  <div class="col-xs-3"><select class="col-sm-3 form-control" ng-model="tmpOptions.minHomeDiskFree.unit" aria-label="{{'Disk space unit' | translate}}">
                       <option value="%">%</option>
                       <option value="kB">kB</option>
                       <option value="MB">MB</option>
@@ -68,9 +68,9 @@
             </div>
             <div class="col-md-6">
               <div class="form-group">
-                <label translate>API Key</label>
+                <label translate for="starlitAPIKey">API Key</label>
                 <div class="input-group">
-                  <input type="text" readonly class="text-monospace form-control" value="{{tmpGUI.apiKey || '-'}}" />
+                  <input id="starlitAPIKey" type="text" readonly class="text-monospace form-control" value="{{tmpGUI.apiKey || '-'}}" />
                   <span class="input-group-btn">
                     <button type="button" class="btn btn-default btn-secondary" ng-click="setAPIKey(tmpGUI)">
                       <span class="fas fa-redo"></span>&nbsp;<span translate>Generate</span>
@@ -100,8 +100,8 @@
             </div>
             <div class="col-md-6">
               <div class="form-group">
-                <label translate>Automatic upgrades</label>&emsp;<a href="{{docsURL('users/releases')}}" target="_blank"><span class="fas fa-question-circle"></span>&nbsp;<span translate>Help</span></a>
-                <select class="form-control" ng-model="tmpOptions.upgrades" ng-if="upgradeInfo">
+                <label translate for="starlitUpgrades">Automatic upgrades</label>&emsp;<a href="{{docsURL('users/releases')}}" target="_blank"><span class="fas fa-question-circle"></span>&nbsp;<span translate>Help</span></a>
+                <select id="starlitUpgrades" class="form-control" ng-model="tmpOptions.upgrades" ng-if="upgradeInfo">
                   <option ng-if="!version.isCandidate" value="none" translate>No upgrades</option>
                   <option value="stable" translate>Stable releases only</option>
                   <option value="candidate" translate>Stable releases and release candidates</option>
@@ -177,8 +177,8 @@
           <div class="row">
             <div class="col-md-6">
               <div class="form-group">
-                <label translate>GUI Theme</label>
-                <select class="form-control" ng-model="tmpGUI.theme" ng-if="themes.length > 1">
+                <label for="starlitTheme" translate>GUI Theme</label>
+                <select id="starlitTheme" class="form-control" ng-model="tmpGUI.theme" ng-if="themes.length > 1">
                   <option ng-repeat="theme in themes.sort()" value="{{ theme }}">
                     {{ themeName(theme) }}
                   </option>

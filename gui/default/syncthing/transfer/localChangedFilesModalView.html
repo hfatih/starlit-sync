@@ -1,4 +1,4 @@
-<modal id="localChanged" status="{{localChangedType === 'receiveencrypted' ? 'warning' : 'info'}}" icon="fas fa-exclamation-circle" heading="{{localChangedHeading(localChangedType)}}" large="yes" closeable="yes">
+<modal id="localChanged" status="{{localChangedType === 'receiveencrypted' ? 'warning' : 'info'}}" icon="fas fa-exclamation-circle" heading="{{(localChangedType === 'receiveencrypted' ? 'Unexpected Items' : 'Locally Changed Items') | translate}}" large="yes" closeable="yes">
   <div class="modal-body" ng-switch="localChangedType">
     <p ng-switch-when="receiveonly" translate>
       The following items were changed locally.

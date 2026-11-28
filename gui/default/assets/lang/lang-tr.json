@@ -616,5 +616,18 @@
     "Connect another device": "Diğer cihazını bağla",
     "Add its device ID, then accept the connection on the other device.": "Cihaz kimliğini ekle, ardından bağlantıyı diğer cihazda kabul et.",
     "Connecting from the other device?": "Diğer cihazdan mı bağlanıyorsun?",
-    "Built on Syncthing": "Syncthing tabanlı"
+    "Built on Syncthing": "Syncthing tabanlı",
+    "Skip to content": "İçeriğe geç",
+    "Workspace navigation": "Çalışma alanı menüsü",
+    "Workspace": "Çalışma alanı",
+    "File synchronization": "Dosya senkronizasyonu",
+    "Sharing shortcuts": "Paylaşım kısayolları",
+    "Tools": "Araçlar",
+    "About Starlit Sync": "Starlit Sync hakkında",
+    "Disk space unit": "Disk alanı birimi",
+    "Log contents": "Günlük içeriği",
+    "Usage report preview": "Kullanım raporu önizlemesi",
+    "Encryption Password": "Şifreleme parolası",
+    "Show password": "Parolayı göster",
+    "Hide password": "Parolayı gizle"
 }

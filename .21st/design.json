@@ -22,10 +22,10 @@
   "design": {
     "colorMode": "dark",
     "colors": {
-      "background": "#09090b",
-      "surface": "#151519",
+      "background": "#100d13",
+      "surface": "#1b161f",
       "accent": "#f0abc5",
-      "text": "#f5f5f6"
+      "text": "#f8f3f6"
     },
     "typography": {},
     "spacing": {},
@@ -54,6 +54,10 @@
     {
       "date": "2026-11-28",
       "decision": "User requested a more polished UI: true transfer strip, 2-column folder/device workspace, folder path and direction previews, deliberate empty states and collapsed technical details. Preserve the soft pink palette."
+    },
+    {
+      "date": "2026-11-28",
+      "decision": "Complete UI correction: one independent Starlit skin across every dialog/control, desktop sidebar, named scrollable dialogs with persistent actions, native keyboard accordion buttons and named sharing inputs. Preserve all model/API/save workflows."
     }
   ],
   "evidence": [],

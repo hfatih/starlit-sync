@@ -10,7 +10,7 @@
         <div id="device-general" class="tab-pane in active">
           <div ng-if="!editingDeviceDefaults()" class="form-group" ng-class="{'has-error': deviceEditor.deviceID.$invalid && deviceEditor.deviceID.$dirty}" ng-init="loadFormIntoScope(deviceEditor)">
             <label translate for="deviceID">Device ID</label>
-            <div class="input-group">
+            <div class="input-group starlit-device-id-group">
               <input ng-if="editingDeviceNew()" name="deviceID" id="deviceID" class="form-control text-monospace" type="text" ng-model="currentDevice.deviceID" required="" valid-deviceid list="discovery-list" aria-required="true" />
               <div ng-if="!editingDeviceNew()" class="well well-sm form-control text-monospace select-on-click" style="height: auto;">{{currentDevice.deviceID}}</div>
               <div id="shareDeviceIdButtons" class="input-group-btn">
@@ -138,8 +138,8 @@
             </div>
             <div class="col-md-6">
               <div class="form-group">
-                <label translate>Compression</label>
-                <select class="form-control" ng-model="currentDevice.compression">
+                <label for="starlitCompression" translate>Compression</label>
+                <select id="starlitCompression" class="form-control" ng-model="currentDevice.compression">
                   <option value="always" translate>All Data</option>
                   <option value="metadata" translate>Metadata Only</option>
                   <option value="never" translate>Off</option>
@@ -152,7 +152,7 @@
               <label translate>Connection Management</label>
               <div class="row">
                 <span class="col-md-8">
-                  <span translate>Number of Connections</span>
+                  <label for="numConnections" translate>Number of Connections</label>
                   &nbsp;<a href="{{docsURL('advanced/device-numconnections')}}" target="_blank"><span class="fas fa-question-circle"></span>&nbsp;<span translate>Help</span></a>
                 </span>
                 <div class="col-md-4">
@@ -167,7 +167,7 @@
               <div class="row">
                 <div class="col-md-12" ng-class="{'has-error': deviceEditor.maxRecvKbps.$invalid && deviceEditor.maxRecvKbps.$dirty}">
                   <div class="row">
-                    <span class="col-md-8" translate>Incoming Rate Limit (KiB/s)</span>
+                    <label for="maxRecvKbps" class="col-md-8" translate>Incoming Rate Limit (KiB/s)</label>
                     <div class="col-md-4">
                       <input name="maxRecvKbps" id="maxRecvKbps" class="form-control" type="number" pattern="\d+" ng-model="currentDevice.maxRecvKbps" min="0" step="1024" />
                     </div>
@@ -176,7 +176,7 @@
                 </div>
                 <div class="col-md-12" ng-class="{'has-error': deviceEditor.maxSendKbps.$invalid && deviceEditor.maxSendKbps.$dirty}">
                   <div class="row">
-                    <span class="col-md-8" translate>Outgoing Rate Limit (KiB/s)</span>
+                    <label for="maxSendKbps" class="col-md-8" translate>Outgoing Rate Limit (KiB/s)</label>
                     <div class="col-md-4">
                       <input name="maxSendKbps" id="maxSendKbps" class="form-control" type="number" pattern="\d+" ng-model="currentDevice.maxSendKbps" min="0" step="1024" />
                     </div>

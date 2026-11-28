@@ -60,9 +60,31 @@
     </div>
   </noscript>
 
-  <div class="ng-cloak">
+  <div class="ng-cloak starlit-shell" ng-class="{'starlit-authenticated': authenticated}">
     <script type="text/javascript" src="syncthing/development/logbar.js"></script>
     <div ng-if="version.isBeta" ng-include="'syncthing/development/logbar.html'"></div>
+
+    <a class="starlit-skip-link" href="#starlit-content" translate>Skip to content</a>
+    <aside class="starlit-sidebar" ng-if="authenticated && config.gui.theme === 'starlit'" aria-label="{{'Workspace navigation' | translate}}">
+      <div class="starlit-sidebar-brand"><img src="assets/img/logo-horizontal.svg" width="164" height="32" alt="Starlit Sync" /><small translate>File synchronization</small></div>
+      <nav aria-label="{{'Workspace' | translate}}">
+        <a class="active" href="#starlit-content" aria-current="page"><span class="fas fa-th-large" aria-hidden="true"></span><span translate>Overview</span></a>
+        <button type="button" ng-click="showSettings()"><span class="fas fa-sliders" aria-hidden="true"></span><span translate>Easy settings</span></button>
+        <button type="button" ng-click="showDeviceIdentification(thisDevice())"><span class="fas fa-qrcode" aria-hidden="true"></span><span translate>Show ID</span></button>
+      </nav>
+      <div class="starlit-sidebar-label" translate>Sharing</div>
+      <nav aria-label="{{'Sharing shortcuts' | translate}}">
+        <button type="button" ng-click="addFolder()"><span class="fas fa-folder-open" aria-hidden="true"></span><span translate>Add Folder</span></button>
+        <button type="button" ng-click="addDevice()"><span class="fas fa-laptop" aria-hidden="true"></span><span translate>Add Remote Device</span></button>
+      </nav>
+      <div class="starlit-sidebar-label" translate>Tools</div>
+      <nav aria-label="{{'Tools' | translate}}">
+        <button type="button" ng-click="logging.show()"><span class="fas fa-align-left" aria-hidden="true"></span><span translate>Logs</span></button>
+        <button type="button" ng-click="advanced()"><span class="fas fa-cogs" aria-hidden="true"></span><span translate>Advanced</span></button>
+      </nav>
+      <div class="starlit-sidebar-bottom"><button type="button" ng-click="about.show()" translate>About Starlit Sync</button><small>{{version.version}}</small></div>
+    </aside>
+
     <!-- Top bar -->
 
     <nav class="navbar navbar-top navbar-default" role="navigation">
@@ -71,7 +93,7 @@
           <img class="logo hidden-xs" src="assets/img/logo-horizontal.svg" height="32" width="164" alt=""/>
           <img class="logo hidden visible-xs" src="assets/img/starlit-mark.svg" height="32" alt=""/>
         </span>
-        <p ng-if="authenticated" class="navbar-text hidden-xs" ng-class="{'hidden-sm':upgradeInfo && upgradeInfo.newer}">{{thisDeviceName()}}</p>
+        <p ng-if="authenticated" class="navbar-text hidden-xs" ng-class="{'hidden-sm':upgradeInfo && upgradeInfo.newer}"><span class="starlit-topbar-label" translate>This Device</span> <strong>{{thisDeviceName()}}</strong></p>
         <ul class="nav navbar-nav navbar-right">
           <li ng-if="upgradeInfo && upgradeInfo.newer" class="upgrade-newer">
             <button type="button" class="btn navbar-btn btn-primary btn-sm" data-toggle="modal" data-target="#upgrade">
@@ -87,7 +109,7 @@
           </li>
           <li class="dropdown" language-select></li>
           <li class="dropdown action-menu">
-            <a href="#" class="dropdown-toggle" data-toggle="dropdown" aria-expanded="false">
+            <a href="#" class="dropdown-toggle" data-toggle="dropdown" aria-expanded="false" aria-label="{{'Help' | translate}}">
               <span class="fa fa-question-circle"></span>
               <span class="hidden-xs" translate>Help</span>
               <span class="caret"></span>
@@ -109,7 +131,7 @@
             </ul>
           </li>
           <li ng-if="authenticated" class="dropdown action-menu">
-            <a href="#" class="dropdown-toggle" data-toggle="dropdown" aria-expanded="false">
+            <a href="#" class="dropdown-toggle" data-toggle="dropdown" aria-expanded="false" aria-label="{{'Actions' | translate}}">
               <span class="fa fa-cog"></span>
               <span class="hidden-xs" translate>Actions</span>
               <span class="caret"></span>
@@ -131,7 +153,7 @@
       </div>
     </nav>
 
-    <div class="container content">
+    <div class="container content" id="starlit-content" tabindex="-1">
 
 
       <section class="starlit-toolbar" ng-if="authenticated" aria-label="{{'Sync shortcuts' | translate}}">
@@ -365,9 +387,9 @@
 
       <!-- Login form -->
       <div ng-if="!authenticated" class="center-block">
-        <h3 translate>Authentication Required</h3>
 
-        <form ng-submit="authenticatePassword()">
+        <form class="starlit-login" ng-submit="authenticatePassword()">
+          <h1 translate>Log In</h1>
           <div class="form-group">
             <label for="user" translate>User</label>
             <input id="user" class="form-control" type="text" name="user" ng-model="login.username" autofocus required autocomplete="username" />

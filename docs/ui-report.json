@@ -43,8 +43,131 @@
     {
       "name": "mobile dashboard and quick settings have no horizontal overflow",
       "passed": true
+    },
+    {
+      "name": "desktop navigation has labeled core actions",
+      "passed": true
+    },
+    {
+      "name": "settings dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "editFolder dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "editDevice dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "idqr dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "about dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "advanced dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "logViewer dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "globalChanges dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "restoreVersions dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "needed dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "urPreview dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "failed dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "localChanged dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "connectivity-status dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "share-device-id-dialog dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "remove-folder-confirmation dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "remove-device-confirmation dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "restore-versions-confirmation dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "remoteNeed dialog has a name, header close and bounded desktop/mobile layout",
+      "passed": true
+    },
+    {
+      "name": "advanced sections support Enter and Space using native buttons",
+      "passed": true
+    },
+    {
+      "name": "settings, folder and device tabs retain named form fields",
+      "passed": true
+    },
+    {
+      "name": "sharing password visibility is keyboard accessible and preserves its value",
+      "passed": true
+    },
+    {
+      "name": "every editor and settings tab fits narrow and wide screens",
+      "passed": true
+    },
+    {
+      "name": "remote files accordion starts expanded consistently with one folder",
+      "passed": true
+    },
+    {
+      "name": "header Close still asks to discard unsaved settings",
+      "passed": true
+    },
+    {
+      "name": "alternate themes do not show an unstyled sidebar",
+      "passed": true
+    },
+    {
+      "name": "short desktop sidebar keeps its last action reachable",
+      "passed": true
+    },
+    {
+      "name": "mobile menu actions keep accessible names",
+      "passed": true
+    },
+    {
+      "name": "authentication page stays usable and login keeps the real workflow",
+      "passed": true
     }
   ],
   "errors": [],
+  "expectedConsoleMessages": [
+    "Protected metadata is denied before login, as required by upstream authentication."
+  ],
   "passed": true
 }
