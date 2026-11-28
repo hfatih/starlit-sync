@@ -2363,6 +2363,7 @@ angular.module('syncthing.core')
         };
 
         function editFolderModal(initialTab) {
+            var editor = $scope.currentFolder;
             initVersioningEditing();
             $scope.currentFolder._recvEnc = $scope.currentFolder.type === 'receiveencrypted';
             $scope.folderPathErrors = {};
@@ -2382,6 +2383,7 @@ angular.module('syncthing.core')
                     p = saveFolderAddIgnores($scope.currentFolder.id, true);
                 }
                 p.then(function () {
+                    if ($scope.currentFolder !== editor) { return; }
                     window.location.hash = "";
                     $scope.currentFolder = {};
                     $scope.ignores = {};
@@ -2494,23 +2496,29 @@ angular.module('syncthing.core')
         }
 
         function editFolderGetIgnores() {
+            var editor = $scope.currentFolder;
             return $http.get(urlbase + '/db/ignores?folder=' + encodeURIComponent($scope.currentFolder.id))
                 .then(function (r) {
                     return r.data;
                 }, function (response) {
-                    $scope.ignores.text = $translate.instant("Failed to load ignore patterns.");
+                    if ($scope.currentFolder === editor) {
+                        $scope.ignores.text = $translate.instant("Failed to load ignore patterns.");
+                    }
                     return $q.reject(response);
             });
         };
 
         function editFolderLoadIgnores() {
+            var editor = $scope.currentFolder;
             editFolderLoadingIgnores();
             return editFolderGetIgnores().then(function (data) {
-                if (!data) {
+                if (!data || $scope.currentFolder !== editor) {
                     return;
                 }
                 editFolderInitIgnores(data.ignore, data.error);
-            }, $scope.emitHTTPError);
+            }, function (response) {
+                if ($scope.currentFolder === editor) { $scope.emitHTTPError(response); }
+            });
         }
 
         $scope.editFolderDefaults = function() {
@@ -2730,7 +2738,7 @@ angular.module('syncthing.core')
             if ($scope.currentFolder._editing === "new-ignores") {
                 return tab !== "ignores";
             }
-            if (tab === "ignores" && $scope.currentFolder._recvEnc) {
+            if ((tab === "ignores" || tab === "files") && $scope.currentFolder._recvEnc) {
                 return true;
             }
             return false;

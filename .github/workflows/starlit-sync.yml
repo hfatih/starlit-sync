@@ -22,12 +22,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test script/starlit-controls.test.cjs
+      - run: node --test script/starlit-controls.test.cjs script/starlit-files.test.cjs
+      - run: go test build.go build_starlit_test.go
       - run: go generate ./lib/api/auto
       - run: go test -parallel 1 ./lib/config ./lib/locations ./lib/api ./lib/assets ./lib/build
       - if: runner.os == 'Windows'
         run: go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
-      - run: go run build.go -no-upgrade -version v2.1.7-starlit.2 build syncthing
+      - run: go run build.go -no-upgrade -version v2.1.7-starlit.3 build syncthing
       - name: Verify the complete embedded UI
         if: runner.os == 'Linux'
         shell: bash
@@ -45,6 +46,8 @@ jobs:
           path: |
             starlit-sync*
             Start-StarlitSync.ps1
+            Install-StarlitSync.ps1
+            Install-StarlitSync.cmd
             README.md
             README.tr.md
             docs/screenshots/

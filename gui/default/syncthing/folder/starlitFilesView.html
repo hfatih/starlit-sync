@@ -1,0 +1,28 @@
+<section class="starlit-files" aria-label="{{'Folder files' | translate}}">
+  <div class="starlit-files-intro"><div><h3 translate>Choose what stays in sync</h3><p class="help-block" translate>Browse a folder and mark items to exclude. Nothing is deleted. Save applies your selections; Cancel discards them.</p></div><span class="fas fa-folder-open" aria-hidden="true"></span></div>
+  <div class="starlit-file-sources" role="group" aria-label="{{'File list source' | translate}}">
+    <button type="button" class="btn btn-default" ng-class="{active: source === 'local'}" ng-attr-aria-pressed="{{source === 'local'}}" ng-click="choose('local')"><span class="fas fa-laptop" aria-hidden="true"></span> <span translate>On this device</span></button>
+    <button type="button" class="btn btn-default" ng-class="{active: source === 'shared'}" ng-attr-aria-pressed="{{source === 'shared'}}" ng-click="choose('shared')"><span class="fas fa-exchange" aria-hidden="true"></span> <span translate>Shared file index</span></button>
+  </div>
+  <p ng-if="source === 'shared'" class="help-block" translate>Known files in this shared folder, including items announced by other devices. This is not a live view of a remote disk.</p>
+  <p class="help-block" translate>Excluding a folder also excludes its contents. Advanced ignore rules still apply. Exclusions affect this device only.</p>
+  <nav class="starlit-file-crumbs" aria-label="{{'Folder location' | translate}}">
+    <button type="button" class="btn btn-default btn-sm" ng-click="go('')"><span class="fas fa-home" aria-hidden="true"></span> {{folder.label || folder.id}}</button>
+    <span ng-repeat="crumb in crumbs track by crumb.path"><span aria-hidden="true">/</span><button type="button" class="btn btn-link btn-sm" ng-click="go(crumb.path)" ng-attr-aria-current="{{$last ? 'location' : undefined}}">{{crumb.name}}</button></span>
+    <button type="button" class="btn btn-default btn-sm starlit-file-refresh" ng-click="go(path)" ng-disabled="loading" aria-label="{{'Refresh file list' | translate}}"><span class="fas fa-refresh" aria-hidden="true"></span></button>
+  </nav>
+  <p ng-if="loading" role="status" translate>Loading files…</p>
+  <div ng-if="error" class="alert alert-warning" role="alert"><span translate>Could not list this folder. Check that the folder exists and this app can read it.</span> <button type="button" class="btn btn-link" ng-click="go(path)" translate>Retry</button></div>
+  <p ng-if="!loading && !error && !entries.length" class="starlit-file-empty" translate>No files to show in this location.</p>
+  <div class="alert alert-warning" ng-if="truncated && !loading" translate>Showing up to 1,000 items. For larger directories, use the advanced ignore patterns.</div>
+  <div class="alert alert-warning" ng-if="selectionError" role="alert" translate>This name or selection block needs advanced ignore patterns.</div>
+  <div class="starlit-file-table" ng-if="entries.length" tabindex="0" role="region" aria-label="{{'Folder files' | translate}}">
+    <table class="table"><thead><tr><th translate>Name</th><th class="starlit-file-size" translate>Size</th><th translate>Exclude</th></tr></thead>
+      <tbody><tr ng-repeat="entry in entries track by entry.name" ng-class="{'starlit-file-excluded': selection(entry) === 'selected' || selection(entry) === 'parent'}">
+        <td><span class="fas starlit-file-kind" ng-class="{'fa-folder': entry.type === 'directory', 'fa-file-o': entry.type === 'file', 'fa-link': entry.type === 'symlink'}" aria-hidden="true"></span><button type="button" class="btn btn-link starlit-file-name" ng-if="entry.type === 'directory'" ng-click="go(fullPath(entry))">{{entry.name}} <span class="fas fa-angle-right" aria-hidden="true"></span></button><span class="starlit-file-name" ng-if="entry.type !== 'directory'">{{entry.name}}</span></td>
+        <td class="starlit-file-size"><span ng-if="entry.type === 'file'">{{entry.size | binary}}B</span><span ng-if="entry.type !== 'file'" aria-hidden="true">—</span></td>
+        <td><label class="starlit-file-check"><input type="checkbox" ng-checked="selection(entry) === 'selected' || selection(entry) === 'parent'" ng-click="toggle(entry)" ng-disabled="ignores.disabled || selection(entry) === 'parent' || selection(entry) === 'unsupported'" aria-label="{{'Exclude' | translate}} {{entry.name}}" /><span ng-if="selection(entry) === 'parent'" translate>By parent</span><span ng-if="selection(entry) === 'unsupported'" translate>Advanced</span></label></td>
+      </tr></tbody>
+    </table>
+  </div>
+</section>

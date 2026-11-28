@@ -36,9 +36,21 @@ const api = async (endpoint, method = 'GET', data) => {
     if (!response.ok) throw new Error(endpoint + ': ' + response.status + ' ' + await response.text());
     return response.status === 204 ? null : response.json().catch(() => null);
 };
+const bounded = async (promise, message, ms=10000) => {
+    let timer;
+    try { return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]); }
+    finally { clearTimeout(timer); }
+};
+let debugPage;
 const check = async (name, run) => {
     try { await run(); result.checks.push({ name, passed: true }); console.log('PASS '+name); }
-    catch (error) { result.checks.push({ name, passed: false, error: error.message }); console.log('FAIL '+name+': '+error.message.split('\n')[0]); }
+    catch (error) {
+        if(debugPage){
+            const diagnostic=await debugPage.evaluate(()=>({active:[...document.querySelectorAll('#editFolder .tab-pane.active')].map(x=>x.id),modal:document.querySelector('#editFolder')?.className,shown:$('#editFolder').data('bs.modal')?.isShown,files:[...document.querySelectorAll('starlit-files')].map(x=>({display:getComputedStyle(x).display,parent:getComputedStyle(x.parentElement).display,entries:angular.element(x).isolateScope()?.entries,source:angular.element(x).isolateScope()?.source}))})).catch(()=>null);
+            console.log('DIAGNOSTIC',JSON.stringify(diagnostic));
+            await debugPage.screenshot({path:path.join(outDir,'failure-'+result.checks.length+'.png'),fullPage:false}).catch(()=>{});
+        }
+        result.checks.push({ name, passed: false, error: error.message }); console.log('FAIL '+name+': '+error.message.split('\n')[0]); }
 };
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 let browser;
@@ -54,7 +66,7 @@ let browser;
         browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
         const context = await browser.newContext({ locale: 'tr-TR', viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
         await context.addInitScript(() => { try { localStorage.setItem('SYN_LANG', 'tr'); } catch {} });
-        const page = await context.newPage();
+        const page = await context.newPage(); debugPage=page;
         page.setDefaultTimeout(10000);
         page.on('pageerror', e => result.errors.push(e.message));
         page.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource:')) result.errors.push(m.text().split('\n')[0]); });
@@ -134,6 +146,148 @@ let browser;
             assert.equal(saved.folders[0].versioning.params.keep, '5');
             assert.equal(saved.folders[0].devices.length, 1);
         });
+
+        const browserConfig = await api('config');
+        const sharedFolder = browserConfig.folders[0];
+        const originalFolderType=sharedFolder.type;
+        sharedFolder.type='sendreceive'; await api('config','PUT',browserConfig);
+        fs.mkdirSync(path.join(sharedFolder.path, 'nested'), {recursive:true});
+        fs.writeFileSync(path.join(sharedFolder.path, 'nested', 'özel [1].txt'), 'private test data');
+        fs.writeFileSync(path.join(sharedFolder.path, 'keep.txt'), 'local test only');
+        await api('db/scan?folder='+encodeURIComponent(sharedFolder.id), 'POST');
+        const ignoresEndpoint = 'db/ignores?folder='+encodeURIComponent(sharedFolder.id);
+        await api(ignoresEndpoint,'POST',{ignore:['!keep.txt','*.tmp']});
+        const openFileEditor = async id => {
+            await page.locator('#editFolder .modal-content').waitFor({state:'attached'});
+            await page.waitForFunction(id=>{const scope=angular.element(document.documentElement).scope();return !!(scope.folders?.[id] && scope.folderEditor && !scope.currentFolder.id && !$('#editFolder').data('bs.modal')?.isShown);},id);
+            await page.evaluate(id=>{
+                const modal=$('#editFolder');modal.removeAttr('data-test-shown').off('.starlitTest').one('shown.bs.modal.starlitTest',()=>modal.attr('data-test-shown','yes'));
+                const scope=angular.element(document.documentElement).scope();scope.$apply(()=>scope.editFolderExisting(scope.folders[id],'#folder-files'));
+            },id);
+            await page.waitForFunction(()=>$('#editFolder').attr('data-test-shown')==='yes');
+        };
+        const openFiles = async () => {
+            await openFileEditor(sharedFolder.id);
+            await page.locator('#folder-files.active .starlit-file-table').waitFor({state:'visible'});
+            await page.waitForFunction(()=>!angular.element(document.documentElement).scope().ignores.disabled);
+        };
+        const fileRow = name => page.locator('starlit-files tbody tr').filter({has:page.locator('.starlit-file-name', {hasText:name})});
+        const closeFiles = async () => {
+            await page.evaluate(()=>{const modal=$('#editFolder');modal.removeAttr('data-test-hidden').one('hidden.bs.modal.starlitTest',()=>modal.attr('data-test-hidden','yes'));});
+            await page.locator('#editFolder .modal-footer [data-dismiss="modal"]').click();
+            await page.waitForFunction(()=>$('#editFolder').attr('data-test-hidden')==='yes' && !angular.element(document.documentElement).scope().currentFolder.id);
+        };
+        await check('local file API confines paths to configured folders and returns names only',async()=>{
+            const data=await api('starlit/files?folder='+encodeURIComponent(sharedFolder.id));
+            assert.ok(data.entries.some(e=>e.name==='nested' && e.type==='directory'));
+            assert.ok(!JSON.stringify(data).includes('private test data'));
+            const headers={'X-API-Key':apiKey};
+            for(const prefix of ['../','/','nested/../../']) assert.equal((await fetch(base+'/rest/starlit/files?folder='+encodeURIComponent(sharedFolder.id)+'&prefix='+encodeURIComponent(prefix),{headers})).status,400);
+            assert.equal((await fetch(base+'/rest/starlit/files?folder=nonexistent',{headers})).status,404);
+        });
+        await check('nested file selection is staged and Cancel preserves advanced rules',async()=>{
+            const before=(await api(ignoresEndpoint)).ignore;
+            await openFiles();
+            await fileRow('nested').locator('button').click();
+            await fileRow('özel [1].txt').waitFor();
+            await fileRow('özel [1].txt').locator('input').check();
+            assert.deepEqual((await api(ignoresEndpoint)).ignore,before);
+            await closeFiles();
+            assert.deepEqual((await api(ignoresEndpoint)).ignore,before);
+        });
+        if(process.env.STARLIT_FILES_ONLY && result.checks.some(c=>!c.passed))return;
+        await check('shared file index uses the real shared-folder tree',async()=>{
+            await openFiles();await page.locator('starlit-files [ng-click="choose(\'shared\')"]').click();
+            await fileRow('nested').waitFor();await fileRow('nested').locator('button').click();await fileRow('özel [1].txt').waitFor();
+            assert.ok(await page.locator('starlit-files').innerText());await closeFiles();
+        });
+        await check('Save persists literal exclusions and keeps existing advanced rules',async()=>{
+            await openFiles();await fileRow('keep.txt').locator('input').check();
+            await fileRow('nested').locator('button').click();await fileRow('özel [1].txt').locator('input').check();
+            await page.screenshot({path:path.join(outDir,'files.png'),fullPage:false});
+            await page.locator('#editFolder [ng-click="saveFolder()"]:visible').click();await page.locator('#editFolder').waitFor({state:'hidden'});
+            const lines=(await api(ignoresEndpoint)).ignore;
+            assert.ok(lines.includes('/keep.txt'));assert.ok(lines.some(line=>line.includes('özel') && line.includes('[1')));
+            assert.deepEqual(lines.slice(-2),['!keep.txt','*.tmp']);
+        });
+        await check('parent exclusions cover children and selection remains usable on mobile',async()=>{
+            await page.setViewportSize({width:375,height:812});await openFiles();await fileRow('nested').locator('input').check();
+            await fileRow('nested').locator('button').click();await fileRow('özel [1].txt').locator('input').waitFor();
+            // Both directly selected and unselected children inherit the parent until it is restored.
+            fs.writeFileSync(path.join(sharedFolder.path,'nested','another.txt'),'test');
+            await page.locator('starlit-files .starlit-file-refresh').click();
+            assert.equal(await fileRow('özel [1].txt').locator('input').isDisabled(),true);
+            assert.equal(await fileRow('another.txt').locator('input').isChecked(),true);assert.equal(await fileRow('another.txt').locator('input').isDisabled(),true);
+            assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+            await page.screenshot({path:path.join(outDir,'files-mobile.png'),fullPage:false});
+            await closeFiles();await page.setViewportSize({width:1440,height:1000});
+        });
+        await check('removing selected exclusions restores original ordered rules',async()=>{
+            await openFiles();await fileRow('keep.txt').locator('input').uncheck();await fileRow('nested').locator('button').click();await fileRow('özel [1].txt').locator('input').uncheck();
+            await page.locator('#editFolder [ng-click="saveFolder()"]:visible').click();await page.locator('#editFolder').waitFor({state:'hidden'});
+            assert.deepEqual((await api(ignoresEndpoint)).ignore,['!keep.txt','*.tmp']);
+        });
+
+        await check('late ignore successes and failures cannot overwrite a different folder editor',async()=>{
+            const config=await api('config'),other=await api('config/defaults/folder');
+            other.id='file-editor-qa';other.label='Other folder';other.path=path.join(home,'other-files');
+            fs.mkdirSync(other.path,{recursive:true});fs.writeFileSync(path.join(other.path,'other.txt'),'other');
+            config.folders.push(other);await api('config','PUT',config);
+            await api('db/ignores?folder='+other.id,'POST',{ignore:['other-rule']});
+            try {
+                await page.reload();await page.locator('.starlit-toolbar').waitFor();
+                for(const status of [200,500]){
+                    let release,entered,completed,routeStarted=false;
+                    const gate=new Promise(r=>release=r),started=new Promise(r=>entered=r),done=new Promise(r=>completed=r);
+                    const target=url=>url.pathname.endsWith('/rest/db/ignores') && url.searchParams.get('folder')===sharedFolder.id;
+                    await page.route(target,async route=>{
+                        routeStarted=true;entered();
+                        try {
+                            const response=await route.fetch({timeout:5000});await gate;
+                            await route.fulfill(status===200?{response}:{status:500,body:'delayed test error'});
+                        } finally { completed(); }
+                    });
+                    try {
+                        await openFileEditor(sharedFolder.id);
+                        await bounded(started,'Ignore request was not intercepted');await closeFiles();
+                        await openFileEditor(other.id);
+                        await page.waitForFunction(()=>angular.element(document.documentElement).scope().ignores.text==='other-rule');
+                        release();await bounded(done,'Delayed ignore response was not released');
+                        await page.waitForFunction(id=>!angular.element(document.documentElement).injector().get('$http').pendingRequests.some(request=>{const url=new URL(request.url,document.baseURI);return url.pathname.endsWith('/db/ignores') && url.searchParams.get('folder')===id;}),sharedFolder.id);
+                        await bounded(page.evaluate(()=>new Promise(resolve=>{const scope=angular.element(document.documentElement).scope();scope.$evalAsync(()=>scope.$$postDigest(()=>resolve()));})),'Angular digest did not finish');
+                        assert.equal(await page.evaluate(()=>angular.element(document.documentElement).scope().ignores.text),'other-rule');
+                        await closeFiles();
+                    } finally { release();if(routeStarted)await bounded(done,'Ignore route cleanup failed');await page.unroute(target); }
+                }
+            } finally {
+                const cleaned=await api('config');cleaned.folders=cleaned.folders.filter(f=>f.id!==other.id);await api('config','PUT',cleaned);
+                await page.reload();await page.locator('.starlit-toolbar').waitFor();
+            }
+        });
+        await check('file browser works behind a reverse proxy mounted at a subpath',async()=>{
+            const http=require('node:http'),target=new URL(base);
+            const server=http.createServer((request,response)=>{
+                if(!request.url.startsWith('/mounted/')){response.writeHead(404);response.end('Use mounted path');return;}
+                const upstream=http.request({hostname:target.hostname,port:target.port,path:request.url.slice('/mounted'.length),method:request.method,headers:{...request.headers,host:target.host}},remote=>{response.writeHead(remote.statusCode,remote.headers);remote.pipe(response);});
+                upstream.on('error',()=>{if(!response.headersSent)response.writeHead(502);response.end();});
+                response.on('close',()=>upstream.destroy());request.pipe(upstream);
+            });
+            await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+            const proxyBase='http://127.0.0.1:'+server.address().port;
+            const proxyContext=await browser.newContext({viewport:{width:1280,height:900},reducedMotion:'reduce'});
+            try{
+                const proxy=await proxyContext.newPage();
+                await proxy.goto(proxyBase+'/mounted/');await proxy.locator('.starlit-toolbar').waitFor();
+                await proxy.locator('#editFolder .modal-content').waitFor({state:'attached'});
+                await proxy.waitForFunction(id=>{const scope=angular.element(document.documentElement).scope();return !!(scope.folders?.[id] && scope.folderEditor);},sharedFolder.id);
+                await proxy.evaluate(id=>{const scope=angular.element(document.documentElement).scope();scope.$apply(()=>scope.editFolderExisting(scope.folders[id],'#folder-files'));},sharedFolder.id);
+                await proxy.locator('starlit-files .starlit-file-name').filter({hasText:'nested'}).waitFor();
+                await proxy.locator('starlit-files [ng-click="choose(\'shared\')"]').click();
+                await proxy.locator('starlit-files .starlit-file-name').filter({hasText:'nested'}).waitFor();
+            }finally{await proxyContext.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+        });
+        const restoredConfig=await api('config');restoredConfig.folders.find(folder=>folder.id===sharedFolder.id).type=originalFolderType;await api('config','PUT',restoredConfig);
+        if(process.env.STARLIT_FILES_ONLY)return;
         await check('encrypted existing folder cannot be switched by quick controls', async () => {
             const cfg = await api('config');
             const enc = await api('config/defaults/folder');
@@ -397,6 +551,7 @@ let browser;
                 await navigateAfterRestart(authPage);
                 await authPage.locator('.starlit-login').waitFor({state:'visible'});
                 assert.ok(metadataStatuses.some(status=>status===401 || status===403));
+                assert.ok([401,403].includes((await authContext.request.get(base+'/rest/starlit/files?folder='+encodeURIComponent(sharedFolder.id))).status()));
                 assert.equal(await authPage.locator('.starlit-login input[autocomplete="username"]').getAttribute('autocomplete'),'username');
                 assert.equal(await authPage.locator('.starlit-login input[autocomplete="current-password"]').getAttribute('autocomplete'),'current-password');
                 assert.equal(await authPage.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);

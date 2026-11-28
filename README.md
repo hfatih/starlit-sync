@@ -10,6 +10,8 @@ Based on **Syncthing v2.1.7**. Starlit Sync and standard Syncthing can connect t
 
 ## What changed
 
+- A sculpted rose star logo, matching app icon, fine line icons and a quiet starlight background in the AI Usage Hub family.
+- A **Files** browser with nested local/shared views and checkbox exclusions.
 - One consistent soft pink interface across the workspace, device and folder dialogs, settings, logs, alerts, version history and login. Desktop navigation keeps common actions within reach; compact screens keep the original top menu.
 - **Easy settings** for device name, speed presets, custom limits and local network limits.
 - Plain descriptions for **two-way**, **send-only** and **receive-only** folders, alongside change detection and file versioning.
@@ -31,6 +33,8 @@ Based on **Syncthing v2.1.7**. Starlit Sync and standard Syncthing can connect t
 ## Get started on Windows
 
 Download the Windows artifact from the latest successful [Starlit Sync build](https://github.com/hfatih/starlit-sync/actions/workflows/starlit-sync.yml), extract the whole package, and run **starlit-sync.exe**. The browser opens automatically. You can also run `Start-StarlitSync.ps1`, which explicitly selects Starlit's own configuration directory.
+
+For a separate per-user Windows installation, double-click **Install-StarlitSync.cmd** (or run `Install-StarlitSync.ps1`). It copies the app to `%LOCALAPPDATA%/Programs/Starlit Sync` and adds a distinct **Starlit Sync** Start menu shortcut. It does not start automatically, install a service or change a Syncthing installation. The portable executable remains available.
 
 The default interface address is **http://127.0.0.1:8385**. On first launch, a free port is selected if the default is occupied; the actual address is printed in the log.
 
@@ -55,6 +59,18 @@ Deletions can synchronize too. Receive-only is not a backup. File versioning ret
 
 Use **File Versioning** for retention settings and **Advanced** for scan timing and the remaining options. The theme can be changed under **Settings → GUI**.
 
+## Choose files and subfolders
+
+Open a folder's **Files** button (or **Edit → Files**). **On this device** lists files inside that configured folder, including excluded items so they can be selected again. Open subfolders by name and use the breadcrumbs to go back. Mark **Exclude** for an individual file or a whole folder. A parent selection covers everything below it. **Save** applies the selections; **Close/Cancel** discards them. No files are deleted by this selection step.
+
+**Shared file index** shows known files in this shared folder, including entries announced by connected peers. It is not a live browser of another computer's unshared disks and does not download or preview contents. Refresh after a scan if needed. Both views show up to 1,000 items at a time; use advanced patterns for larger directories or unusual names.
+
+Existing **Ignore Patterns** remain in order. Visual selections use exact paths in a marked block; removing a selection restores any underlying advanced rule. For example, an existing `*.tmp` rule still excludes temporary files after a visual selection is cleared. Exclusions are local to this device. If you manually edit the generated block into wildcard rules, use **Ignore Patterns** to maintain it.
+
+**Receive-only** controls synchronization direction; it does not make files read-only in Windows/macOS/Linux. Local edits stay local. Use file permissions for an operating-system read-only policy.
+
+![Selective synchronization](docs/screenshots/files.png)
+
 ## Configuration and existing installations
 
 | Platform | Default configuration and data directory |
@@ -62,6 +78,16 @@ Use **File Versioning** for retention settings and **Advanced** for scan timing 
 | Windows | `%LOCALAPPDATA%/StarlitSync` |
 | macOS | `~/Library/Application Support/StarlitSync` |
 | Linux | `$XDG_STATE_HOME/starlit-sync` or `~/.local/state/starlit-sync` |
+
+Fresh Starlit profiles use separate network defaults:
+
+| Purpose | Syncthing | Starlit Sync |
+| --- | --- | --- |
+| Web interface | 8384 | 8385 |
+| TCP/QUIC transfer | 22000 | 22001 |
+| LAN discovery | 21027 | 21028 |
+
+Starlit has its own IPv6 discovery group too. Starlit peers discover each other locally. To connect to stock Syncthing, use global discovery or set its address explicitly, for example `tcp://192.168.1.20:22000`; a Starlit peer normally uses `:22001`. Existing profiles keep explicit discovery/listen settings. If upgrading an older Starlit profile, adjust those under Advanced if they overlap your Syncthing ports. A fresh install does not adopt an old profile.
 
 Starlit creates its own device identity, keys and database. Existing Syncthing configuration is **not imported automatically**. Explicit `--home`, `--config`, `--data` and their environment overrides still work. The PowerShell launcher explicitly sets Starlit's own `--home`.
 
@@ -82,7 +108,7 @@ go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
 On Linux/macOS:
 
 ```sh
-go run build.go -no-upgrade -version v2.1.7-starlit.2 build syncthing
+go run build.go -no-upgrade -version v2.1.7-starlit.3 build syncthing
 ./starlit-sync serve
 ```
 
@@ -91,19 +117,22 @@ The upstream build target remains named `syncthing`; the output is `starlit-sync
 ## Verification and development
 
 ```sh
-node --test script/starlit-controls.test.cjs
+node --test script/starlit-controls.test.cjs script/starlit-files.test.cjs
+go test build.go build_starlit_test.go
 go generate ./lib/api/auto
 go test -parallel 1 ./lib/config ./lib/locations ./lib/api ./lib/assets ./lib/build
 ```
 
-GitHub Actions runs these checks, builds Linux/Windows artifacts, and runs the complete 41-check embedded UI suite on Linux. Nineteen dialogs and all main form tabs are checked across desktop/mobile sizes, including keyboard operation, persistent dialog actions, theme changes and authentication. [Verification notes](docs/VERIFICATION.md) describe real headless-browser tests and interoperability checks against the official Syncthing executable.
+GitHub Actions runs these checks, builds Linux/Windows artifacts, and runs the complete 49-check embedded UI suite on Linux. Nineteen dialogs and all main form tabs are checked across desktop/mobile sizes, including keyboard operation, persistent dialog actions, theme changes and authentication. [Verification notes](docs/VERIFICATION.md) describe real headless-browser tests and interoperability checks against the official Syncthing executable.
 
 Optional integration scripts:
 
 - `script/starlit-ui-check.cjs`: set `PLAYWRIGHT_MODULE` to an installed Playwright package and `CHROME_PATH` if Chrome is in a different location.
 - `script/starlit-peer-check.cjs`: set `SYNCTHING_PEER_BINARY` to a verified official Syncthing executable.
 
-Both create temporary profiles, use loopback-only networking, and write local reports to `qa-artifacts/`. They do not use production configuration.
+- `script/starlit-coexist-check.cjs`: checks separate default settings and simultaneous stock/fork listeners. Uses the same verified official executable.
+
+All three create temporary profiles, use loopback-only networking, and write local reports to `qa-artifacts/`. They do not use production configuration.
 
 The product branch is **starlit**; **main** retains upstream history. Merge new stable Syncthing versions into `starlit` and run the checks before packaging.
 

@@ -1,0 +1,7 @@
+{
+  "passed": true,
+  "checks": [
+    "Distinct default GUI/discovery settings and independent device identities/API keys.",
+    "Stock and fork run simultaneously; Starlit uses GUI 8385 and TCP+QUIC 22001 with no listener errors. Disposable stock peer uses 18484/23100 to leave the existing installed Syncthing on 8384/22000 untouched."
+  ]
+}

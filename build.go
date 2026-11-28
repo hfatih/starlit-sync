@@ -687,9 +687,8 @@ func createPostInstScript(target target) (string, error) {
 
 func shouldBuildSyso(dir string) (string, error) {
 	type M map[string]interface{}
-	version := getVersion()
-	version = strings.TrimPrefix(version, "v")
-	major, minor, patch := semanticVersion()
+	resourceVersion := strings.TrimPrefix(version, "v")
+	major, minor, patch := semanticVersion(version)
 	bs, err := json.Marshal(M{
 		"FixedFileInfo": M{
 			"FileVersion": M{
@@ -706,12 +705,12 @@ func shouldBuildSyso(dir string) (string, error) {
 		"StringFileInfo": M{
 			"CompanyName":      "The Syncthing Authors",
 			"FileDescription":  "Starlit Sync - File Synchronization",
-			"FileVersion":      version,
+			"FileVersion":      resourceVersion,
 			"InternalName":     "starlit-sync",
 			"LegalCopyright":   "The Syncthing Authors",
 			"OriginalFilename": "starlit-sync.exe",
 			"ProductName":      "Starlit Sync",
-			"ProductVersion":   version,
+			"ProductVersion":   resourceVersion,
 		},
 		"IconPath": "assets/starlit.ico",
 	})
@@ -997,9 +996,9 @@ func getVersion() string {
 	return "unknown-dev"
 }
 
-func semanticVersion() (major, minor, patch int) {
-	r := regexp.MustCompile(`v(\d+)\.(\d+).(\d+)`)
-	matches := r.FindStringSubmatch(getVersion())
+func semanticVersion(value string) (major, minor, patch int) {
+	r := regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$`)
+	matches := r.FindStringSubmatch(value)
 	if len(matches) != 4 {
 		return 0, 0, 0
 	}

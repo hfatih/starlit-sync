@@ -10,6 +10,8 @@ Temel sürüm **Syncthing v2.1.7**. Starlit Sync ile standart Syncthing birbirin
 
 ## Neler değişti?
 
+- Yeni pembe yıldız logosu, uygulama simgesi, ince çizgi ikonlar ve AI Usage Hub ile aynı ailede yıldızlı arka plan.
+- Alt klasörlerde gezinip dosya/klasörleri işaretleyerek dışlayabildiğin **Dosyalar** görünümü.
 - Ana ekran, cihaz/klasör pencereleri, ayarlar, günlükler, uyarılar, sürüm geçmişi ve girişte aynı yumuşak pembe arayüz. Masaüstü menüsü sık kullanılan işlemleri erişilebilir tutar; dar ekranlarda üst menü korunur.
 - Cihaz adı, hız profilleri, özel sınırlar ve yerel ağ sınırı için **Kolay ayarlar**.
 - **Çift yönlü**, **yalnız gönder** ve **yalnız al** seçenekleri için açık açıklamalar; otomatik değişiklik algılama ve sürümleme aynı ekranda.
@@ -31,6 +33,8 @@ Temel sürüm **Syncthing v2.1.7**. Starlit Sync ile standart Syncthing birbirin
 ## Windows'ta başla
 
 Son başarılı [Starlit Sync derlemesinden](https://github.com/hfatih/starlit-sync/actions/workflows/starlit-sync.yml) Windows paketini indir, tamamını çıkart ve **starlit-sync.exe** dosyasını çalıştır. Tarayıcı kendiliğinden açılır. Starlit'e ait ayar klasörünü açıkça seçen `Start-StarlitSync.ps1` dosyasını da kullanabilirsin.
+
+Windows'ta ayrı kullanıcı kurulumu için **Install-StarlitSync.cmd** dosyasına çift tıkla (veya `Install-StarlitSync.ps1` çalıştır). Uygulama `%LOCALAPPDATA%/Programs/Starlit Sync` içine kopyalanır; Başlat menüsüne ayrı **Starlit Sync** kısayolu eklenir. Kendiliğinden başlamaz ve hizmet kurmaz; mevcut Syncthing kurulumunu değiştirmez. Taşınabilir exe ile de kullanılabilir.
 
 Varsayılan arayüz adresi **http://127.0.0.1:8385**. İlk açılışta port doluysa boş bir port seçilir; gerçek adres logda görünür.
 
@@ -55,6 +59,18 @@ Silme işlemleri de eşitlenebilir. Yalnız almak yedekleme değildir. Sürümle
 
 Saklama süresi için **Dosya Sürümlendirme**, tarama aralığı ve diğer seçenekler için **Gelişmiş** sekmesini kullan. Tema **Ayarlar → Arayüz** altında değiştirilebilir.
 
+## Dosya ve alt klasör seçimi
+
+Klasör kartındaki **Dosyalar** düğmesini (veya **Düzenle → Dosyalar**) aç. **Bu bilgisayarda**, seçili eşitleme klasörünün içini listeler; daha önce dışladığın dosyalar da yeniden seçebilmen için görünür. Alt klasör adına tıklayıp içine gir, üstteki konum düğmelerinden geri dön. Dosya veya klasörün yanındaki **Eşitleme dışı** kutusunu işaretle. Klasörü dışlamak bütün içeriğini kapsar. **Kaydet** seçimleri uygular; **Kapat/İptal** vazgeçer. Bu seçim adımı diskteki dosyaları silmez.
+
+**Paylaşılan dosya listesi**, diğer cihazların bildirdikleri dahil bu paylaşımda bilinen dosyaları gösterir. Karşı bilgisayarın paylaşılmayan disklerini canlı gezmez; içerik indirmez veya önizlemez. Tarama sonrası gerekirse yenile. İki görünümde de en fazla 1.000 öğe gösterilir; daha büyük dizinler veya özel dosya adları için gelişmiş kuralları kullan.
+
+Mevcut **Yoksayma Kalıpları** sırasıyla korunur. Görsel seçimler işaretli bir blokta tam yol olarak tutulur; seçimi kaldırmak alttaki gelişmiş kuralı değiştirmez. Örneğin mevcut `*.tmp` kuralı, görsel seçimi kaldırsan da geçerlidir. Seçimler yalnızca bu cihazı etkiler. Oluşturulan bloğu elle joker kurallarına dönüştürdüysen bakımını **Yoksayma Kalıpları** sekmesinden yap.
+
+**Yalnız al**, eşitlemenin yönüdür; dosyayı işletim sisteminde salt okunur yapmaz. Yerel düzenlemeler burada kalır. İşletim sistemi düzeyinde salt okunur davranış için dosya izinlerini kullan.
+
+![Dosya seçimi](docs/screenshots/files.png)
+
 ## Ayarlar ve mevcut kurulum
 
 | Platform | Varsayılan ayar ve veri dizini |
@@ -62,6 +78,16 @@ Saklama süresi için **Dosya Sürümlendirme**, tarama aralığı ve diğer se�
 | Windows | `%LOCALAPPDATA%/StarlitSync` |
 | macOS | `~/Library/Application Support/StarlitSync` |
 | Linux | `$XDG_STATE_HOME/starlit-sync` veya `~/.local/state/starlit-sync` |
+
+Yeni Starlit profilleri ayrı ağ varsayılanları kullanır:
+
+| Amaç | Syncthing | Starlit Sync |
+| --- | --- | --- |
+| Web arayüzü | 8384 | 8385 |
+| TCP/QUIC aktarımı | 22000 | 22001 |
+| Yerel ağ keşfi | 21027 | 21028 |
+
+IPv6 keşif grubu da ayrıdır. Starlit cihazları birbirini yerel ağda bulur. Standart Syncthing'e bağlanırken genel keşfi veya açık adresi kullan; örneğin `tcp://192.168.1.20:22000`. Starlit cihazının varsayılan aktarım portu `22001` olur. Mevcut profillerin açıkça yazılmış keşif/bağlantı ayarları korunur. Eski Starlit profilinden yükseltiyorsan, Syncthing ile aynı kalan portları Gelişmiş bölümünden ayır. Yeni kurulum eski profili kendiliğinden almaz.
 
 Starlit kendi cihaz kimliğini, anahtarlarını ve veritabanını oluşturur. Mevcut Syncthing ayarları **otomatik alınmaz**. Açıkça verilen `--home`, `--config`, `--data` ve bunların ortam değişkenleri çalışmaya devam eder. PowerShell başlatıcısı Starlit'in kendi `--home` yolunu açıkça seçer.
 
@@ -82,7 +108,7 @@ go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
 Linux/macOS:
 
 ```sh
-go run build.go -no-upgrade -version v2.1.7-starlit.2 build syncthing
+go run build.go -no-upgrade -version v2.1.7-starlit.3 build syncthing
 ./starlit-sync serve
 ```
 
@@ -91,19 +117,22 @@ Upstream uyumluluğu için derleme hedefinin adı `syncthing` kalır; çıktı `
 ## Doğrulama ve geliştirme
 
 ```sh
-node --test script/starlit-controls.test.cjs
+node --test script/starlit-controls.test.cjs script/starlit-files.test.cjs
+go test build.go build_starlit_test.go
 go generate ./lib/api/auto
 go test -parallel 1 ./lib/config ./lib/locations ./lib/api ./lib/assets ./lib/build
 ```
 
-GitHub Actions bu kontrolleri çalıştırır, Linux/Windows paketlerini üretir ve 41 kontrole sahip gömülü arayüz testini Linux üzerinde çalıştırır. On dokuz pencere ve ana form sekmeleri masaüstü/mobil boyutlarında; klavye, görünür pencere düğmeleri, tema değişimi ve giriş akışıyla birlikte sınanır. [Doğrulama notları](docs/VERIFICATION.md), gerçek arayüz testlerini ve resmi Syncthing uygulamasıyla yapılan uyumluluk sınamalarını açıklar.
+GitHub Actions bu kontrolleri çalıştırır, Linux/Windows paketlerini üretir ve 49 kontrole sahip gömülü arayüz testini Linux üzerinde çalıştırır. On dokuz pencere ve ana form sekmeleri masaüstü/mobil boyutlarında; klavye, görünür pencere düğmeleri, tema değişimi ve giriş akışıyla birlikte sınanır. [Doğrulama notları](docs/VERIFICATION.md), gerçek arayüz testlerini ve resmi Syncthing uygulamasıyla yapılan uyumluluk sınamalarını açıklar.
 
 İsteğe bağlı bütünleşme kontrolleri:
 
 - `script/starlit-ui-check.cjs`: kurulu Playwright paketinin yolunu `PLAYWRIGHT_MODULE` ile, farklı konumdaysa Chrome yolunu `CHROME_PATH` ile belirt.
 - `script/starlit-peer-check.cjs`: doğrulanmış resmi Syncthing uygulamasının yolunu `SYNCTHING_PEER_BINARY` ile belirt.
 
-İkisi de geçici profiller oluşturur, yalnız loopback ağı kullanır ve raporları `qa-artifacts/` içine yazar. Üretim ayarlarını kullanmaz.
+- `script/starlit-coexist-check.cjs`: ayrı varsayılan ayarları ve eşzamanlı Syncthing/Starlit dinleyicilerini denetler. Aynı doğrulanmış resmi uygulamayı kullanır.
+
+Üçü de geçici profiller oluşturur, yalnız loopback ağı kullanır ve raporları `qa-artifacts/` içine yazar. Üretim ayarlarını kullanmaz.
 
 Ürün dalı **starlit**, upstream geçmişini koruyan dal **main**. Yeni kararlı Syncthing sürümlerini `starlit` dalına birleştirip paketlemeden önce kontrolleri çalıştır.
 

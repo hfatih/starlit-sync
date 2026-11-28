@@ -35,6 +35,8 @@ const (
 	OldestHandledVersion = 10
 	CurrentVersion       = 52
 	MaxRescanIntervalS   = 365 * 24 * 60 * 60
+	// StarlitListenPort keeps fork listeners separate from stock Syncthing.
+	StarlitListenPort = 22001
 )
 
 var (
@@ -47,9 +49,9 @@ var (
 	// "consumer" of the configuration as we don't want these saved to the
 	// config.
 	DefaultListenAddresses = []string{
-		netutil.AddressURL("tcp", net.JoinHostPort("0.0.0.0", strconv.Itoa(DefaultTCPPort))),
+		netutil.AddressURL("tcp", net.JoinHostPort("0.0.0.0", strconv.Itoa(StarlitListenPort))),
 		"dynamic+https://relays.syncthing.net/endpoint",
-		netutil.AddressURL("quic", net.JoinHostPort("0.0.0.0", strconv.Itoa(DefaultQUICPort))),
+		netutil.AddressURL("quic", net.JoinHostPort("0.0.0.0", strconv.Itoa(StarlitListenPort))),
 	}
 	// DefaultDiscoveryServersV4 should be substituted when the configuration
 	// contains <globalAnnounceServer>default-v4</globalAnnounceServer>.
@@ -146,11 +148,11 @@ func (cfg *Configuration) ProbeFreePorts() error {
 		cfg.GUI.RawAddress = net.JoinHostPort(guiHost, strconv.Itoa(port))
 	}
 
-	port, err := getFreePort("0.0.0.0", DefaultTCPPort)
+	port, err := getFreePort("0.0.0.0", StarlitListenPort)
 	if err != nil {
 		return fmt.Errorf("get free port (BEP): %w", err)
 	}
-	if port == DefaultTCPPort {
+	if port == StarlitListenPort {
 		cfg.Options.RawListenAddresses = []string{"default"}
 	} else {
 		cfg.Options.RawListenAddresses = []string{

@@ -29,6 +29,38 @@
       "passed": true
     },
     {
+      "name": "local file API confines paths to configured folders and returns names only",
+      "passed": true
+    },
+    {
+      "name": "nested file selection is staged and Cancel preserves advanced rules",
+      "passed": true
+    },
+    {
+      "name": "shared file index uses the real shared-folder tree",
+      "passed": true
+    },
+    {
+      "name": "Save persists literal exclusions and keeps existing advanced rules",
+      "passed": true
+    },
+    {
+      "name": "parent exclusions cover children and selection remains usable on mobile",
+      "passed": true
+    },
+    {
+      "name": "removing selected exclusions restores original ordered rules",
+      "passed": true
+    },
+    {
+      "name": "late ignore successes and failures cannot overwrite a different folder editor",
+      "passed": true
+    },
+    {
+      "name": "file browser works behind a reverse proxy mounted at a subpath",
+      "passed": true
+    },
+    {
       "name": "encrypted existing folder cannot be switched by quick controls",
       "passed": true
     },

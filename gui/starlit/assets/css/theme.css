@@ -366,3 +366,49 @@ span.fancytree-node:hover span.fancytree-title, .fancytree-active span.fancytree
 #idqr .modal-body > div[ng-if] > .btn-group-vertical { flex: 0 1 260px; min-width: 0; }
 
 #copyright-notices li { overflow-wrap: anywhere; break-inside: avoid; }
+
+/* Starlight: the shared rose-burgundy family, with quiet static stars. */
+:root { --st-panel: #1c131d; --st-raised: #30202d; --st-line: #593346; --st-radius: 16px; }
+body { background-image: url('../img/starlit-stars.svg'), radial-gradient(ellipse at 83% 0%, #51263b80, transparent 58%), radial-gradient(ellipse at 3% 90%, #43203966, transparent 55%); background-attachment: fixed; }
+.navbar-default { background: #281722f5; border-color: var(--st-line); }
+.starlit-sidebar { background: linear-gradient(165deg, #2b1724, #190f18 75%); border-color: var(--st-line); }
+.starlit-sidebar-brand { position: relative; }
+.starlit-sidebar-brand small { letter-spacing: .035em; }
+.starlit-toolbar h1 { font-size: 34px; letter-spacing: -.04em; }
+.starlit-status { background: #47243a; border-color: #a55a7b; }
+.panel, .starlit-transfer-strip, .starlit-device-empty { background: url('../img/starlit-stars.svg') right top / 560px 380px, linear-gradient(135deg, #231521f7, #170f19fa); box-shadow: inset 0 1px #ffd6e80c, 0 16px 38px #08040b24; }
+.panel-heading, .panel-default > .panel-heading { background: transparent; }
+.starlit-transfer-icon, .starlit-folder-icon, .starlit-empty-icon { border: 1px solid #b567894d; border-radius: 13px; background: linear-gradient(145deg, #64354c66, #39203399); color: #f3bad1; }
+.btn-primary { background: linear-gradient(130deg, #ffd2e1, #e7a0bb); border-color: #e9a7bd; box-shadow: 0 5px 20px #7c2d4c29; color: var(--st-ink); }
+.btn-default { background: #42263870; border-color: #8b526d; }
+.modal-content { box-shadow: 0 26px 100px #0008, inset 0 1px #ffe3ed12; }
+.starlit-choice { position: relative; padding-top: 48px; border-color: #785065; background: #291a28; }
+.starlit-choice .starlit-choice-icon { position: absolute; top: 15px; left: 16px; display: grid; place-items: center; width: 25px; height: 25px; color: var(--st-accent); background: #70405855; border-radius: 7px; font-size: 12px; }
+.starlit-choice input { position: absolute; right: 16px; top: 19px; }
+.starlit-choice.selected { background: linear-gradient(135deg, #5c3048, #382236); }
+.starlit-files-intro { display: flex; align-items: center; gap: 20px; padding: 16px 0; }
+.starlit-files-intro h3 { margin: 0; font-size: 20px; }
+.starlit-files-intro > .fas { margin-left: auto; font-size: 28px; color: var(--st-accent); }
+.starlit-file-sources { display: flex; flex-wrap: wrap; gap: 8px; }
+.starlit-file-sources .active { background: #69354d; border-color: var(--st-accent); color: #fff0f6; }
+.starlit-file-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 16px 0 10px; }
+.starlit-file-crumbs > span { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
+.starlit-file-crumbs button { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.starlit-file-refresh { margin-left: auto; }
+.starlit-file-table { max-height: 380px; overflow: auto; border: 1px solid var(--st-line); border-radius: 12px; }
+.starlit-file-table .table { margin: 0; table-layout: fixed; width: 100%; }
+.starlit-file-table th:first-child { width: 66%; }
+.starlit-file-table th:last-child { width: 110px; }
+.starlit-file-table thead { position: sticky; top: 0; z-index: 1; background: #30202d; }
+.starlit-file-table td:first-child { position: relative; padding-left: 38px; }
+.starlit-file-kind { position: absolute; left: 13px; top: 17px; color: var(--st-accent); }
+.starlit-file-name { padding: 3px 0; min-height: 32px; font-size: 13px; font-weight: 400; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.starlit-file-size { font-size: 11px; color: var(--st-muted); white-space: nowrap; }
+.starlit-file-check { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 32px; margin: 0; font-size: 10px; font-weight: 400; color: var(--st-muted); cursor: pointer; }
+.starlit-file-check input { width: 19px; height: 19px; margin: 0; }
+.starlit-file-excluded { background: #d989ad0d; }
+.starlit-file-empty { padding: 30px 14px; color: var(--st-muted); text-align: center; border: 1px dashed var(--st-line); border-radius: 12px; }
+@media (max-width: 600px) { .starlit-file-table th:first-child { width: auto; } .starlit-file-table th:last-child { width: 83px; } .starlit-file-size { display: none; } .starlit-files-intro > .fas { display: none; } .starlit-toolbar h1 { font-size: 28px; } }
+
+.starlit-icon { display: inline-block; width: 19px; height: 19px; flex: 0 0 auto; vertical-align: middle; }
+.starlit-transfer-icon .starlit-icon { width: 21px; height: 21px; }

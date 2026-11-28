@@ -68,19 +68,19 @@
     <aside class="starlit-sidebar" ng-if="authenticated && config.gui.theme === 'starlit'" aria-label="{{'Workspace navigation' | translate}}">
       <div class="starlit-sidebar-brand"><img src="assets/img/logo-horizontal.svg" width="164" height="32" alt="Starlit Sync" /><small translate>File synchronization</small></div>
       <nav aria-label="{{'Workspace' | translate}}">
-        <a class="active" href="#starlit-content" aria-current="page"><span class="fas fa-th-large" aria-hidden="true"></span><span translate>Overview</span></a>
-        <button type="button" ng-click="showSettings()"><span class="fas fa-sliders" aria-hidden="true"></span><span translate>Easy settings</span></button>
+        <a class="active" href="#starlit-content" aria-current="page"><svg class="starlit-icon" aria-hidden="true"><use href="assets/img/starlit-icons.svg#overview"/></svg><span translate>Overview</span></a>
+        <button type="button" ng-click="showSettings()"><svg class="starlit-icon" aria-hidden="true"><use href="assets/img/starlit-icons.svg#settings"/></svg><span translate>Easy settings</span></button>
         <button type="button" ng-click="showDeviceIdentification(thisDevice())"><span class="fas fa-qrcode" aria-hidden="true"></span><span translate>Show ID</span></button>
       </nav>
       <div class="starlit-sidebar-label" translate>Sharing</div>
       <nav aria-label="{{'Sharing shortcuts' | translate}}">
-        <button type="button" ng-click="addFolder()"><span class="fas fa-folder-open" aria-hidden="true"></span><span translate>Add Folder</span></button>
-        <button type="button" ng-click="addDevice()"><span class="fas fa-laptop" aria-hidden="true"></span><span translate>Add Remote Device</span></button>
+        <button type="button" ng-click="addFolder()"><svg class="starlit-icon" aria-hidden="true"><use href="assets/img/starlit-icons.svg#folder"/></svg><span translate>Add Folder</span></button>
+        <button type="button" ng-click="addDevice()"><svg class="starlit-icon" aria-hidden="true"><use href="assets/img/starlit-icons.svg#device"/></svg><span translate>Add Remote Device</span></button>
       </nav>
       <div class="starlit-sidebar-label" translate>Tools</div>
       <nav aria-label="{{'Tools' | translate}}">
-        <button type="button" ng-click="logging.show()"><span class="fas fa-align-left" aria-hidden="true"></span><span translate>Logs</span></button>
-        <button type="button" ng-click="advanced()"><span class="fas fa-cogs" aria-hidden="true"></span><span translate>Advanced</span></button>
+        <button type="button" ng-click="logging.show()"><svg class="starlit-icon" aria-hidden="true"><use href="assets/img/starlit-icons.svg#logs"/></svg><span translate>Logs</span></button>
+        <button type="button" ng-click="advanced()"><svg class="starlit-icon" aria-hidden="true"><use href="assets/img/starlit-icons.svg#settings"/></svg><span translate>Advanced</span></button>
       </nav>
       <div class="starlit-sidebar-bottom"><button type="button" ng-click="about.show()" translate>About Starlit Sync</button><small>{{version.version}}</small></div>
     </aside>
@@ -176,9 +176,9 @@
       </section>
 
       <div class="starlit-transfer-strip" ng-if="authenticated" aria-label="{{'Transfer overview' | translate}}">
-        <div class="starlit-transfer-item"><span class="starlit-transfer-icon"><i class="fas fa-arrow-down" aria-hidden="true"></i></span><div><span translate>Download Rate</span><strong><span ng-if="!metricRates">{{connectionsTotal.inbps | alwaysNumber | binary}}<small>B/s</small></span><span ng-if="metricRates">{{connectionsTotal.inbps*8 | alwaysNumber | metric}}<small>bps</small></span></strong></div></div>
-        <div class="starlit-transfer-item"><span class="starlit-transfer-icon"><i class="fas fa-arrow-up" aria-hidden="true"></i></span><div><span translate>Upload Rate</span><strong><span ng-if="!metricRates">{{connectionsTotal.outbps | alwaysNumber | binary}}<small>B/s</small></span><span ng-if="metricRates">{{connectionsTotal.outbps*8 | alwaysNumber | metric}}<small>bps</small></span></strong></div></div>
-        <div class="starlit-transfer-item"><span class="starlit-transfer-icon"><i class="far fa-copy" aria-hidden="true"></i></span><div><span translate>Local files</span><strong>{{localStateTotal.files | alwaysNumber | localeNumber}}<small>{{localStateTotal.bytes | alwaysNumber | binary}}B</small></strong></div></div>
+        <div class="starlit-transfer-item"><span class="starlit-transfer-icon"><svg class="starlit-icon" aria-hidden="true"><use href="assets/img/starlit-icons.svg#download"/></svg></span><div><span translate>Download Rate</span><strong><span ng-if="!metricRates">{{connectionsTotal.inbps | alwaysNumber | binary}}<small>B/s</small></span><span ng-if="metricRates">{{connectionsTotal.inbps*8 | alwaysNumber | metric}}<small>bps</small></span></strong></div></div>
+        <div class="starlit-transfer-item"><span class="starlit-transfer-icon"><svg class="starlit-icon" aria-hidden="true"><use href="assets/img/starlit-icons.svg#upload"/></svg></span><div><span translate>Upload Rate</span><strong><span ng-if="!metricRates">{{connectionsTotal.outbps | alwaysNumber | binary}}<small>B/s</small></span><span ng-if="metricRates">{{connectionsTotal.outbps*8 | alwaysNumber | metric}}<small>bps</small></span></strong></div></div>
+        <div class="starlit-transfer-item"><span class="starlit-transfer-icon"><svg class="starlit-icon" aria-hidden="true"><use href="assets/img/starlit-icons.svg#files"/></svg></span><div><span translate>Local files</span><strong>{{localStateTotal.files | alwaysNumber | localeNumber}}<small>{{localStateTotal.bytes | alwaysNumber | binary}}B</small></strong></div></div>
       </div>
 
       <!-- Panel: Open, no auth -->
@@ -697,6 +697,7 @@
                       <button type="button" class="btn btn-sm btn-default" ng-click="rescanFolder(folder.id)" ng-disabled="['idle', 'stopped', 'unshared', 'outofsync', 'faileditems', 'localadditions'].indexOf(folderStatus(folder)) < 0">
                         <span class="fas fa-refresh"></span>&nbsp;<span translate>Rescan</span>
                       </button>
+                      <button type="button" class="btn btn-sm btn-default" ng-click="editFolderExisting(folder, '#folder-files')" ng-if="folder.type !== 'receiveencrypted'"><span class="fas fa-folder-open" aria-hidden="true"></span>&nbsp;<span translate>Files</span></button>
                       <button type="button" class="btn btn-sm btn-default" ng-click="editFolderExisting(folder)">
                         <span class="fas fa-pencil-alt"></span>&nbsp;<span translate>Edit</span>
                       </button>
@@ -1124,6 +1125,7 @@
   <!-- gui application code -->
   <script type="text/javascript" src="syncthing/core/module.js"></script>
   <script type="text/javascript" src="syncthing/core/starlitControls.js"></script>
+  <script type="text/javascript" src="syncthing/core/starlitFiles.js"></script>
   <script type="text/javascript" src="syncthing/core/alwaysNumberFilter.js"></script>
   <script type="text/javascript" src="syncthing/core/basenameFilter.js"></script>
   <script type="text/javascript" src="syncthing/core/binaryFilter.js"></script>

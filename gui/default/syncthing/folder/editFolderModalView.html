@@ -26,6 +26,7 @@
             <span class="fa fa-files-o"></span> <span translate>File Versioning</span>
           </a>
         </li>
+        <li ng-class="{disabled: isFolderTabDisabled('files')}"><a ng-attr-data-toggle="{{isFolderTabDisabled('files') ? undefined : 'tab'}}" ng-attr-href="{{isFolderTabDisabled('files') ? undefined : '#folder-files'}}" ng-click="onFolderTabClick($event, 'files')"><span class="fas fa-folder-open" aria-hidden="true"></span> <span translate>Files</span></a></li>
         <li ng-class="{disabled: isFolderTabDisabled('ignores')}">
           <a
             ng-attr-data-toggle="{{isFolderTabDisabled('ignores') ? undefined : 'tab'}}"
@@ -216,6 +217,10 @@
           </div>
         </div>
 
+        <div id="folder-files" class="tab-pane">
+          <starlit-files ng-if="currentFolder._editing === 'existing' && !currentFolder._recvEnc" folder="currentFolder" ignores="ignores" windows="version.os === 'windows'"></starlit-files>
+          <p class="help-block" ng-if="currentFolder._editing !== 'existing'" translate>Save the folder first, then open Files to choose excluded items.</p>
+        </div>
         <div id="folder-ignores" class="tab-pane" ng-switch="editingFolderNew()">
           <div ng-switch-when="true">
             <label>
@@ -476,7 +481,7 @@
       <span class="fas fa-check"></span>&nbsp;<span translate>Save</span>
     </button>
     <button type="button" class="btn btn-default btn-sm" data-dismiss="modal">
-      <span class="fas fa-times"></span>&nbsp;<span translate>Close</span>
+      <span class="fas fa-times"></span>&nbsp;<span translate>Cancel</span>
     </button>
     <button type="button" class="btn btn-warning pull-left btn-sm" data-toggle="modal" data-target="#remove-folder-confirmation" ng-if="editingFolderExisting()">
       <span class="fas fa-minus-circle"></span>&nbsp;<span translate>Remove</span>
