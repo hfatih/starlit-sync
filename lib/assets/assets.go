@@ -40,7 +40,8 @@ func Serve(w http.ResponseWriter, r *http.Request, asset Asset) {
 		header.Set("Content-Type", mtype)
 	}
 
-	etag := fmt.Sprintf(`"%x"`, asset.Modified.Unix())
+	// Theme changes within one second must not reuse the previous stylesheet.
+	etag := fmt.Sprintf(`"%x"`, asset.Modified.UnixNano())
 	header.Set("ETag", etag)
 	header.Set("Last-Modified", asset.Modified.Format(http.TimeFormat))
 
