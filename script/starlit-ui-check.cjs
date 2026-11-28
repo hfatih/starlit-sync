@@ -360,6 +360,7 @@ let browser;
             assert.equal(await page.locator('.starlit-sidebar').count(),0);
             config.gui.theme='starlit';await api('config','PUT',config);
             await navigateAfterRestart(page);await page.locator('.starlit-sidebar').waitFor({state:'visible'});
+            await page.waitForFunction(()=>getComputedStyle(document.body).backgroundColor==='rgb(16, 13, 19)');
         });
         await check('short desktop sidebar keeps its last action reachable',async()=>{
             await page.setViewportSize({width:1280,height:540});
@@ -407,6 +408,7 @@ let browser;
         });
 
         await navigateAfterRestart(page);
+        await page.waitForFunction(()=>getComputedStyle(document.body).backgroundColor==='rgb(16, 13, 19)');
         await page.setViewportSize({width:1440,height:1000});
         await page.screenshot({path:path.join(outDir,'dashboard.png'),fullPage:true});
 
