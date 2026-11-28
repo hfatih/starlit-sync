@@ -512,6 +512,7 @@ let browser;
             const config=await api('config');config.gui.theme='light';await api('config','PUT',config);
             await navigateAfterRestart(page);
             assert.equal(await page.locator('.starlit-sidebar').count(),0);
+            for(const icon of await page.locator('svg.starlit-icon:visible').all()){const box=await icon.boundingBox();assert.ok(box.width<=24 && box.height<=24);}
             config.gui.theme='starlit';await api('config','PUT',config);
             await navigateAfterRestart(page);await page.locator('.starlit-sidebar').waitFor({state:'visible'});
             await page.waitForFunction(()=>getComputedStyle(document.body).backgroundColor==='rgb(16, 13, 19)');
