@@ -1,0 +1,19 @@
+<fieldset class="starlit-mode" ng-if="folder.type !== 'receiveencrypted'">
+  <legend translate>How should this folder sync?</legend>
+  <div class="starlit-choices">
+    <label class="starlit-choice" ng-class="{selected: folder.type === 'sendreceive'}">
+      <input type="radio" name="starlitFolderType" ng-model="folder.type" value="sendreceive" ng-change="onChange()" />
+      <strong translate>Two-way sync</strong><span translate>Changes on either device reach the other devices.</span>
+    </label>
+    <label class="starlit-choice" ng-class="{selected: folder.type === 'sendonly'}">
+      <input type="radio" name="starlitFolderType" ng-model="folder.type" value="sendonly" ng-change="onChange()" />
+      <strong translate>Only send from here</strong><span translate>Send local changes. Do not apply remote changes here.</span>
+    </label>
+    <label class="starlit-choice" ng-class="{selected: folder.type === 'receiveonly'}">
+      <input type="radio" name="starlitFolderType" ng-model="folder.type" value="receiveonly" ng-change="onChange()" />
+      <strong translate>Only receive here</strong><span translate>Receive remote changes. Do not send local changes.</span>
+    </label>
+  </div>
+  <p class="help-block starlit-caution" translate>Sync can also propagate deletions. Receive-only is not a backup, and send-only does not protect other devices from deletions made here.</p>
+</fieldset>
+<p class="help-block" ng-if="folder.type === 'receiveencrypted'" translate>This folder stores encrypted data. Its protected folder type is managed in Advanced.</p>

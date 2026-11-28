@@ -2,7 +2,8 @@
   <div class="modal-body">
     <form role="form" name="settingsEditor">
       <ul class="nav nav-tabs">
-        <li class="active"><a data-toggle="tab" href="#settings-general"><span class="fas fa-cog"></span> <span translate>General</span></a></li>
+        <li class="active"><a data-toggle="tab" href="#settings-starlit"><span class="fas fa-sliders"></span> <span translate>Easy settings</span></a></li>
+        <li><a data-toggle="tab" href="#settings-general"><span class="fas fa-cog"></span> <span translate>General</span></a></li>
         <li><a data-toggle="tab" href="#settings-gui"><span class="fas fa-desktop"></span> <span translate>GUI</span></a></li>
         <li><a data-toggle="tab" href="#settings-connections"><span class="fas fa-sitemap"></span> <span translate>Connections</span></a></li>
         <li>
@@ -25,7 +26,21 @@
         </li>
       </ul>
       <div class="tab-content">
-        <div id="settings-general" class="tab-pane in active">
+        <div id="settings-starlit" class="tab-pane in active">
+          <div class="form-group"><label for="StarlitDeviceName" translate>Device Name</label><input id="StarlitDeviceName" class="form-control" type="text" ng-model="tmpOptions.deviceName" /><p class="help-block" translate>Use a name you will recognize on your other devices.</p></div>
+          <h4 translate>Transfer speed</h4>
+          <starlit-bandwidth options="tmpOptions"></starlit-bandwidth>
+          <div class="row">
+            <div class="col-sm-6 form-group" ng-class="{'has-error': settingsEditor.StarlitRecv.$invalid}"><label for="StarlitRecv" translate>Incoming Rate Limit (KiB/s)</label><input id="StarlitRecv" name="StarlitRecv" class="form-control" type="number" ng-model="tmpOptions.maxRecvKbps" min="0" step="1" starlit-integer required aria-required="true" /></div>
+            <div class="col-sm-6 form-group" ng-class="{'has-error': settingsEditor.StarlitSend.$invalid}"><label for="StarlitSend" translate>Outgoing Rate Limit (KiB/s)</label><input id="StarlitSend" name="StarlitSend" class="form-control" type="number" ng-model="tmpOptions.maxSendKbps" min="0" step="1" starlit-integer required aria-required="true" /></div>
+          </div>
+          <p class="text-danger" ng-if="settingsEditor.StarlitRecv.$invalid || settingsEditor.StarlitSend.$invalid" translate>Enter a whole number of 0 or more.</p>
+          <p class="help-block" translate>0 means unlimited. 1024 KiB/s equals 1 MiB/s. Presets limit speed, not total data usage.</p>
+          <label><input type="checkbox" ng-model="tmpOptions.limitBandwidthInLan" /> <span translate>Also limit transfers on the local network</span></label>
+          <p class="help-block" translate>Without this option, the limits above apply only outside your local network.</p>
+          <p class="starlit-caution" translate>Changes take effect only when you save. Folder direction, sharing and previous versions are in each folder's settings.</p>
+        </div>
+        <div id="settings-general" class="tab-pane">
           <div class="form-group">
             <label translate for="DeviceName">Device Name</label>
             <input id="DeviceName" class="form-control" type="text" ng-model="tmpOptions.deviceName" />
@@ -194,7 +209,7 @@
             <div class="col-md-6">
               <div class="form-group" ng-class="{'has-error': settingsEditor.MaxRecvKbps.$invalid && settingsEditor.MaxRecvKbps.$dirty}">
                 <label translate for="MaxRecvKbps">Incoming Rate Limit (KiB/s)</label>
-                <input id="MaxRecvKbps" name="MaxRecvKbps" class="form-control" type="number" ng-model="tmpOptions.maxRecvKbps" min="0" step="1024" />
+                <input id="MaxRecvKbps" name="MaxRecvKbps" class="form-control" type="number" ng-model="tmpOptions.maxRecvKbps" min="0" step="1" starlit-integer />
                 <p class="help-block">
                   <span translate ng-if="settingsEditor.MaxRecvKbps.$error.min && settingsEditor.MaxRecvKbps.$dirty">The rate limit must be a non-negative number (0: no limit)</span>
                 </p>
@@ -203,7 +218,7 @@
             <div class="col-md-6">
               <div class="form-group" ng-class="{'has-error': settingsEditor.MaxSendKbps.$invalid && settingsEditor.MaxSendKbps.$dirty}">
                 <label translate for="MaxSendKbps">Outgoing Rate Limit (KiB/s)</label>
-                <input id="MaxSendKbps" name="MaxSendKbps" class="form-control" type="number" ng-model="tmpOptions.maxSendKbps" min="0" step="1024" />
+                <input id="MaxSendKbps" name="MaxSendKbps" class="form-control" type="number" ng-model="tmpOptions.maxSendKbps" min="0" step="1" starlit-integer />
                 <p class="help-block">
                   <span translate ng-if="settingsEditor.MaxSendKbps.$error.min && settingsEditor.MaxSendKbps.$dirty">The rate limit must be a non-negative number (0: no limit)</span>
                 </p>
@@ -344,7 +359,7 @@
   </div>
 
   <div class="modal-footer">
-    <button type="button" class="btn btn-primary btn-sm" ng-click="saveSettings()">
+    <button type="button" class="btn btn-primary btn-sm" ng-click="saveSettings()" ng-disabled="settingsEditor.StarlitRecv.$invalid || settingsEditor.StarlitSend.$invalid || settingsEditor.MaxRecvKbps.$invalid || settingsEditor.MaxSendKbps.$invalid">
       <span class="fas fa-check"></span>&nbsp;<span translate>Save</span>
     </button>
     <button type="button" class="btn btn-default btn-sm" data-dismiss="modal">

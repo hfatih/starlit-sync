@@ -1788,7 +1788,7 @@ angular.module('syncthing.core')
             $scope.tmpRemoteIgnoredDevices = angular.copy($scope.config.remoteIgnoredDevices);
             $scope.tmpDevices = angular.copy($scope.config.devices);
             $('#settings').one('shown.bs.modal', function () {
-                $("#settings a[href='#settings-general']").tab("show");
+                $("#settings a[href='#settings-starlit']").tab("show");
             }).on('hide.bs.modal', function (event) {
                 if ($scope.settingsModified()) {
                     event.preventDefault();

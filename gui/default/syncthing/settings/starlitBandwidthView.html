@@ -1,0 +1,12 @@
+<div class="starlit-choices" role="group" aria-label="{{'Transfer speed' | translate}}">
+  <button type="button" class="starlit-choice" ng-class="{selected: profile() === 'unlimited'}" ng-attr-aria-pressed="{{profile() === 'unlimited'}}" ng-click="apply('unlimited')">
+    <strong translate>No speed limit</strong><span translate>Use the available connection.</span>
+  </button>
+  <button type="button" class="starlit-choice" ng-class="{selected: profile() === 'balanced'}" ng-attr-aria-pressed="{{profile() === 'balanced'}}" ng-click="apply('balanced')">
+    <strong translate>Balanced</strong><span translate>Download 2 MiB/s · Upload 512 KiB/s</span>
+  </button>
+  <button type="button" class="starlit-choice" ng-class="{selected: profile() === 'mobile'}" ng-attr-aria-pressed="{{profile() === 'mobile'}}" ng-click="apply('mobile')">
+    <strong translate>Low bandwidth</strong><span translate>Download 512 KiB/s · Upload 128 KiB/s</span>
+  </button>
+</div>
+<p class="help-block" ng-if="profile() === 'custom'" translate>Custom limits are active. Selecting a preset replaces only the two speed limits below.</p>

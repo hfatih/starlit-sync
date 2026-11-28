@@ -1,110 +1,58 @@
-[![Syncthing][14]][15]
+# Starlit Sync
 
----
+Syncthing tabanlı, yumuşak pembe Starlit temalı dosya eşitleme uygulaması. Bulut hesabı gerekmez; dosyalar cihazların arasında eşitlenir. Gerçek [Syncthing fork'u](https://github.com/syncthing/syncthing), taban sürüm **v2.1.7**.
 
-[![MPLv2 License](https://img.shields.io/badge/license-MPLv2-blue.svg?style=flat-square)](https://www.mozilla.org/MPL/2.0/)
-[![CII Best Practices](https://bestpractices.coreinfrastructure.org/projects/88/badge)](https://bestpractices.coreinfrastructure.org/projects/88)
-[![Go Report Card](https://goreportcard.com/badge/github.com/syncthing/syncthing)](https://goreportcard.com/report/github.com/syncthing/syncthing)
+![Starlit Sync arayüzü](docs/screenshots/starlit-sync.png)
 
-## Goals
+## Daha kolay kullanım
 
-Syncthing is a **continuous file synchronization program**. It synchronizes
-files between two or more computers. We strive to fulfill the goals below.
-The goals are listed in order of importance, the most important ones first.
-This is the summary version of the goal list - for more
-commentary, see the full [Goals document][13].
+- Ana ekrandan klasör ekle, cihaz bağla, cihaz kimliğini göster ve ayarlara ulaş.
+- **Kolay ayarlar**: cihaz adı, Sınırsız / Dengeli / Düşük hız profilleri, özel hız sınırları ve yerel ağ sınırı. Hazır profiller yalnız indirme ve gönderme hızını değiştirir. Veri kotası uygulamaz.
+- **Klasör > Genel**: Çift yönlü / Buradan yalnız gönder / Buraya yalnız al. Otomatik algılama ve önceki sürümleri saklama aynı ekranda. Paylaşım, sürüm saklama süresi ve tüm gelişmiş Syncthing seçenekleri korunur.
+- Türkçe ve Syncthing'in diğer arayüz dilleri. Yeni metinlerin Türkçe çevirileri dahildir; diğer diller İngilizce metne düşer.
+- Açık/koyu sistem ayarından bağımsız **Starlit · Yumuşak Pembe** teması. Diğer temalar Ayarlar > GUI altında seçilebilir.
 
-Syncthing should be:
+## Windows'ta başlat
 
-1. **Safe From Data Loss**
+Portable paketin tamamını bir klasöre çıkart ve `Start-StarlitSync.ps1` dosyasını PowerShell ile çalıştır. Arayüz varsayılan olarak **http://127.0.0.1:8385** adresindedir. İlk açılışta bu port doluysa boş port seçilir; gerçek adres logda görünür.
 
-   Protecting the user's data is paramount. We take every reasonable
-   precaution to avoid corrupting the user's files.
+Starlit Sync varsayılan olarak `%LOCALAPPDATA%/StarlitSync` altında kendi kimlik ve ayarlarını oluşturur. macOS: `~/Library/Application Support/StarlitSync`; Linux: `$XDG_STATE_HOME/starlit-sync` veya `~/.local/state/starlit-sync`. Mevcut Syncthing ayarları otomatik alınmaz. Anahtarlar, veritabanı ve kimlik ayrıdır. Başlatıcı, başka uygulamaların `STHOMEDIR` değerini de kullanmaz. Doğrudan binary çağırırken verdiğin `--home` / `STHOMEDIR` yolları önceliklidir.
 
-2. **Secure Against Attackers**
+Diğer cihazda Starlit Sync **veya standart Syncthing** kullanabilirsin. Cihaz kimliğini ekle, karşı tarafta isteği kabul et; ardından klasörü paylaş ve iki tarafta kabul et. Syncthing keşif/aktarma altyapısı ve protokolü korunur.
 
-   Again, protecting the user's data is paramount. Regardless of our other
-   goals, we must never allow the user's data to be susceptible to
-   eavesdropping or modification by unauthorized parties.
+Silme işlemleri de eşitlenebilir. Yalnız alma bir yedek değildir. Sürümleme yalnız uzaktaki değişikliklerin değiştirdiği veya sildiği dosyaları saklar; yerel düzenlemelerin için ayrı yedek kullan. Mevcut üretim ayarlarını taşımadan önce yedekle ve aynı kimliği iki programda birlikte çalıştırma.
 
-3. **Easy to Use**
+## Kaynaktan derle
 
-   Syncthing should be approachable, understandable, and inclusive.
+Go **1.26.2 veya üzeri** gerekir. Windows ürün adı/simgesi için önce `go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0` çalıştır ve Go bin dizinini PATH’e ekle. Arayüz için Node/npm kurulumu veya frontend build işlemi gerekmez.
 
-4. **Automatic**
+```powershell
+./Build-StarlitSync.ps1
+./Start-StarlitSync.ps1
+```
 
-   User interaction should be required only when absolutely necessary.
+Linux/macOS:
 
-5. **Universally Available**
+```sh
+go run build.go -no-upgrade -version v2.1.7-starlit.1 build syncthing
+./starlit-sync serve
+```
 
-   Syncthing should run on every common computer. We are mindful that the
-   latest technology is not always available to every individual.
+`syncthing` build hedefinin adı upstream uyumluluğu için korunur; çıktı `starlit-sync` / `starlit-sync.exe` olur. Resmi build varsayılanı `noupgrade` kullanır. Syncthing'in otomatik binary güncelleyicisi fork'un üzerine yazamaz. Güncellemeler bu fork'tan yeniden derlenerek veya doğrulanmış yeni paket alınarak yapılır.
 
-6. **For Individuals**
+## Kontroller
 
-   Syncthing is primarily about empowering the individual user with safe,
-   secure, and easy to use file synchronization.
+```sh
+node --test script/starlit-controls.test.cjs
+go generate ./lib/api/auto
+go test -parallel 1 ./lib/config ./lib/locations ./lib/api ./lib/assets ./lib/build
+go run build.go -no-upgrade -version v2.1.7-starlit.1 build syncthing
+```
 
-7. **Everything Else**
+GitHub Actions Linux ve Windows'ta bu kontrolleri çalıştırıp portable binary artefaktı üretir. `starlit` bu fork'un ürün dalıdır; `main` upstream geçmişini korur. Güncellemelerde önce yeni kararlı Syncthing sürümünü bu dala birleştirip test et.
 
-   There are many things we care about that don't make it on to the list. It
-   is fine to optimize for these values, as long as they are not in conflict
-   with the stated goals above.
+## Lisans ve kaynak
 
-## Getting Started
+Syncthing ve bu fork **Mozilla Public License 2.0** kapsamındadır. [LICENSE](LICENSE) ve [AUTHORS](AUTHORS) korunur. Syncthing ile bağlantılı resmi ürün değildir. Protokol ve Go modül yolları upstream uyumluluğu için değiştirilmemiştir. [Özgün README](README.upstream.md) · [Syncthing belgeleri](https://docs.syncthing.net/).
 
-Take a look at the [getting started guide][2].
-
-There are a few examples for keeping Syncthing running in the background
-on your system in [the etc directory][3]. There are also several [GUI
-implementations][11] for Windows, Mac, and Linux.
-
-## Docker
-
-To run Syncthing in Docker, see [the Docker README][16].
-
-## Getting in Touch
-
-The first and best point of contact is the [Forum][8].
-If you've found something that is clearly a
-bug, feel free to report it in the [GitHub issue tracker][10].
-
-If you believe that you’ve found a Syncthing-related security vulnerability,
-please report it by emailing security@syncthing.net. Do not report it in the
-Forum or issue tracker.
-
-## Building
-
-Building Syncthing from source is easy. After extracting the source bundle from
-a release or checking out git, you just need to run `go run build.go` and the
-binaries are created in `./bin`. There's [a guide][5] with more details on the
-build process.
-
-## Signed Releases
-
-Release binaries are GPG signed with the key available from
-https://syncthing.net/security/. There is also a built-in automatic
-upgrade mechanism (disabled in some distribution channels) which uses a
-compiled in ECDSA signature. macOS and Windows binaries are also
-code-signed.
-
-## Documentation
-
-Please see the Syncthing [documentation site][6] [[source]][17].
-
-All code is licensed under the [MPLv2 License][7].
-
-[1]: https://docs.syncthing.net/specs/bep-v1.html
-[2]: https://docs.syncthing.net/intro/getting-started.html
-[3]: https://github.com/syncthing/syncthing/blob/main/etc
-[5]: https://docs.syncthing.net/dev/building.html
-[6]: https://docs.syncthing.net/
-[7]: https://github.com/syncthing/syncthing/blob/main/LICENSE
-[8]: https://forum.syncthing.net/
-[10]: https://github.com/syncthing/syncthing/issues
-[11]: https://docs.syncthing.net/users/contrib.html#gui-wrappers
-[13]: https://github.com/syncthing/syncthing/blob/main/GOALS.md
-[14]: assets/logo-text-128.png
-[15]: https://syncthing.net/
-[16]: https://github.com/syncthing/syncthing/blob/main/README-Docker.md
-[17]: https://github.com/syncthing/docs
+İsteğe bağlı gerçek arayüz ve uyumluluk kontrolleri: `script/starlit-ui-check.cjs` için kurulu Playwright paketini `PLAYWRIGHT_MODULE` ile, Chrome yolunu gerekirse `CHROME_PATH` ile belirt. `script/starlit-peer-check.cjs` için doğrulanmış resmi Syncthing binary yolunu `SYNCTHING_PEER_BINARY` ile belirt. Her ikisi yeni geçici profiller ve yalnız loopback ağı kullanır. Yerel test raporları `qa-artifacts/` içine yazılır.

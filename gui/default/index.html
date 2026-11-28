@@ -12,10 +12,10 @@
   <meta charset="utf-8"/>
   <meta http-equiv="X-UA-Compatible" content="IE=edge"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <link rel="shortcut icon" href="assets/img/favicon-default.png" ng-href="assets/img/favicon-{{syncthingStatus()}}.png" type="image/x-icon"/>
-  <link rel="mask-icon" href="assets/img/safari-pinned-tab.svg" color="#0882c8"/>
+  <link rel="shortcut icon" href="assets/img/starlit-default.svg" ng-href="assets/img/starlit-{{syncthingStatus()}}.svg" type="image/svg+xml"/>
+  <link rel="mask-icon" href="assets/img/safari-pinned-tab.svg" color="#f0abc5"/>
 
-  <title ng-bind="thisDeviceName() + ' | Syncthing'"></title>
+  <title ng-bind="thisDeviceName() + ' | Starlit Sync'"></title>
   <link href="vendor/bootstrap/css/bootstrap.css" rel="stylesheet"/>
   <link href="vendor/daterangepicker/daterangepicker.css" rel="stylesheet"/>
   <link href="assets/font/raleway.css" rel="stylesheet"/>
@@ -31,8 +31,8 @@
     <nav class="navbar navbar-top navbar-default" role="navigation">
       <div class="container">
         <span class="navbar-brand" aria-hidden="true">
-          <img class="logo hidden-xs" src="assets/img/logo-horizontal.svg" height="32" width="117" alt=""/>
-          <img class="logo hidden visible-xs" src="assets/img/favicon-default.png" height="32" alt=""/>
+          <img class="logo hidden-xs" src="assets/img/logo-horizontal.svg" height="32" width="164" alt=""/>
+          <img class="logo hidden visible-xs" src="assets/img/starlit-mark.svg" height="32" alt=""/>
         </span>
       </div>
     </nav>
@@ -68,8 +68,8 @@
     <nav class="navbar navbar-top navbar-default" role="navigation">
       <div class="container">
         <span class="navbar-brand" aria-hidden="true">
-          <img class="logo hidden-xs" src="assets/img/logo-horizontal.svg" height="32" width="117" alt=""/>
-          <img class="logo hidden visible-xs" src="assets/img/favicon-default.png" height="32" alt=""/>
+          <img class="logo hidden-xs" src="assets/img/logo-horizontal.svg" height="32" width="164" alt=""/>
+          <img class="logo hidden visible-xs" src="assets/img/starlit-mark.svg" height="32" alt=""/>
         </span>
         <p ng-if="authenticated" class="navbar-text hidden-xs" ng-class="{'hidden-sm':upgradeInfo && upgradeInfo.newer}">{{thisDeviceName()}}</p>
         <ul class="nav navbar-nav navbar-right">
@@ -102,8 +102,8 @@
               <li><a class="navbar-link" href="https://github.com/syncthing/syncthing/releases" target="_blank"><span class="fa fa-fw fa-file-text"></span>&nbsp;<span translate>Changelog</span></a></li>
               <li><a class="navbar-link" href="https://data.syncthing.net/" target="_blank"><span class="fa fa-fw fa-bar-chart"></span>&nbsp;<span translate>Statistics</span></a></li>
               <li class="divider" aria-hidden="true"></li>
-              <li><a class="navbar-link" href="https://github.com/syncthing/syncthing/issues" target="_blank"><span class="fa fa-fw fa-bug"></span>&nbsp;<span translate>Bugs</span></a></li>
-              <li><a class="navbar-link" href="https://github.com/syncthing/syncthing" target="_blank"><span class="fa fa-fw fa-file-code-o"></span>&nbsp;<span translate>Source Code</span></a></li>
+              <li><a class="navbar-link" href="https://github.com/hfatih/starlit-sync/issues" target="_blank"><span class="fa fa-fw fa-bug"></span>&nbsp;<span translate>Bugs</span></a></li>
+              <li><a class="navbar-link" href="https://github.com/hfatih/starlit-sync" target="_blank"><span class="fa fa-fw fa-file-code-o"></span>&nbsp;<span translate>Source Code</span></a></li>
               <li class="divider" aria-hidden="true"></li>
               <li><a href="" ng-click="about.show()"><span class="fa fa-fw fa-heart"></span>&nbsp;<span translate>About</span></a></li>
             </ul>
@@ -132,6 +132,21 @@
     </nav>
 
     <div class="container content">
+
+      <section class="starlit-toolbar" ng-if="authenticated" aria-label="{{'Sync shortcuts' | translate}}">
+        <div class="starlit-toolbar-copy"><span class="starlit-eyebrow">STARLIT SYNC</span><h1 translate>Your files, together.</h1><p translate>Choose a folder. Connect a device. Keep them in sync.</p></div>
+        <div class="starlit-toolbar-actions">
+          <button type="button" class="btn btn-primary" ng-click="addFolder()"><span class="fas fa-plus" aria-hidden="true"></span> <span translate>Add Folder</span></button>
+          <button type="button" class="btn btn-default" ng-click="addDevice()"><span class="fas fa-laptop" aria-hidden="true"></span> <span translate>Add Remote Device</span></button>
+          <button type="button" class="btn btn-default" ng-click="showSettings()"><span class="fas fa-sliders" aria-hidden="true"></span> <span translate>Easy settings</span></button>
+        </div>
+      </section>
+      <aside class="starlit-start" ng-if="authenticated && otherDevices().length === 0">
+        <span class="fas fa-link" aria-hidden="true"></span>
+        <div><strong translate>Connect your first device</strong><p translate>Install Starlit Sync or Syncthing on the other device. Add its device ID here, accept the connection there, then share a folder on both devices.</p></div>
+        <button type="button" class="btn btn-default btn-sm" ng-click="showDeviceIdentification(thisDevice())" translate>Show ID</button>
+      </aside>
+
 
       <!-- Panel: Open, no auth -->
 
@@ -1066,6 +1081,7 @@
 
   <!-- gui application code -->
   <script type="text/javascript" src="syncthing/core/module.js"></script>
+  <script type="text/javascript" src="syncthing/core/starlitControls.js"></script>
   <script type="text/javascript" src="syncthing/core/alwaysNumberFilter.js"></script>
   <script type="text/javascript" src="syncthing/core/basenameFilter.js"></script>
   <script type="text/javascript" src="syncthing/core/binaryFilter.js"></script>

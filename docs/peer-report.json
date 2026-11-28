@@ -1,0 +1,12 @@
+{
+  "passed": true,
+  "checks": [
+    "Starlit Sync connects to official Syncthing v2.1.7 using explicit mutual device trust.",
+    "Send-only â†’ receive-only transfers a 1 MiB Unicode-named file with matching SHA256.",
+    "Remote replacement retains the original file in the receive-only peerâ€™s .stversions.",
+    "A receive-only peer does not send a locally created file back to the source.",
+    "Two-way sync transfers a file from official Syncthing back to Starlit Sync with matching SHA256."
+  ],
+  "network": "loopback only",
+  "productionTouched": false
+}

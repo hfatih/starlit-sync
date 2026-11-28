@@ -1,0 +1,42 @@
+{
+  "checks": [
+    {
+      "name": "startup has no JavaScript errors",
+      "passed": true
+    },
+    {
+      "name": "Starlit theme and live status favicon load",
+      "passed": true
+    },
+    {
+      "name": "preset edits only the working copy and Cancel discards it",
+      "passed": true
+    },
+    {
+      "name": "hidden legacy address validation does not block easy settings",
+      "passed": true
+    },
+    {
+      "name": "fractions and negative limits block Save; whole custom limits are accepted",
+      "passed": true
+    },
+    {
+      "name": "Save persists preset without changing discovery, auth or LAN settings",
+      "passed": true
+    },
+    {
+      "name": "folder quick direction and versioning persist through native save",
+      "passed": true
+    },
+    {
+      "name": "encrypted existing folder cannot be switched by quick controls",
+      "passed": true
+    },
+    {
+      "name": "mobile dashboard and quick settings have no horizontal overflow",
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "passed": true
+}

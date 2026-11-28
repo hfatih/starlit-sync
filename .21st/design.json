@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "project": {
+    "name": "starlit-sync",
+    "productType": "file synchronization",
+    "stack": [
+      "Go",
+      "AngularJS",
+      "Bootstrap 3"
+    ]
+  },
+  "sources": {
+    "tokens": [
+      "gui/starlit/assets/css/theme.css"
+    ],
+    "components": [],
+    "assets": [
+      "assets"
+    ],
+    "instructions": []
+  },
+  "design": {
+    "colorMode": "dark",
+    "colors": {
+      "background": "#09090b",
+      "surface": "#151519",
+      "accent": "#f0abc5",
+      "text": "#f5f5f6"
+    },
+    "typography": {},
+    "spacing": {},
+    "radius": {},
+    "shadows": {},
+    "motion": {},
+    "density": "compact"
+  },
+  "components": {
+    "installed": [],
+    "preferredPrimitives": [
+      "Existing Syncthing forms and modals",
+      "Native radio and checkbox controls"
+    ],
+    "patterns": []
+  },
+  "constraints": {
+    "must": [],
+    "avoid": []
+  },
+  "decisions": [
+    {
+      "date": "2026-11-28",
+      "decision": "Use the shared soft pink Starlit palette requested by Fatih; retain native Syncthing UI and save workflows."
+    }
+  ],
+  "evidence": [],
+  "generatedAt": "2026-11-28T12:43:43.370Z"
+}

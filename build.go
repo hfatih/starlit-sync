@@ -40,7 +40,7 @@ import (
 var (
 	goarch        string
 	goos          string
-	noupgrade     bool
+	noupgrade     = true
 	version       string
 	goCmd         string
 	race          bool
@@ -92,7 +92,7 @@ var targets = map[string]target{
 		debdeps:     []string{"libc6", "procps"},
 		description: "Open Source Continuous File Synchronization",
 		buildPkgs:   []string{"github.com/syncthing/syncthing/cmd/syncthing"},
-		binaryName:  "syncthing", // .exe will be added automatically for Windows builds
+		binaryName:  "starlit-sync", // .exe will be added automatically for Windows builds
 		archiveFiles: []archiveFile{
 			{src: "{{binary}}", dst: "{{binary}}", perm: 0o755},
 			{src: "README.md", dst: "README.txt", perm: 0o644},
@@ -505,6 +505,8 @@ func build(target target, tags []string) {
 	args := []string{"build"}
 	if buildOut != "" {
 		args = append(args, "-o", buildOut)
+	} else if target.name == "syncthing" {
+		args = append(args, "-o", target.BinaryName())
 	}
 	args = appendParameters(args, tags, target.buildPkgs...)
 	runPrint(goCmd, args...)
@@ -703,15 +705,15 @@ func shouldBuildSyso(dir string) (string, error) {
 		},
 		"StringFileInfo": M{
 			"CompanyName":      "The Syncthing Authors",
-			"FileDescription":  "Syncthing - Open Source Continuous File Synchronization",
+			"FileDescription":  "Starlit Sync - File Synchronization",
 			"FileVersion":      version,
-			"InternalName":     "syncthing",
+			"InternalName":     "starlit-sync",
 			"LegalCopyright":   "The Syncthing Authors",
-			"OriginalFilename": "syncthing",
-			"ProductName":      "Syncthing",
+			"OriginalFilename": "starlit-sync.exe",
+			"ProductName":      "Starlit Sync",
 			"ProductVersion":   version,
 		},
-		"IconPath": "assets/logo.ico",
+		"IconPath": "assets/starlit.ico",
 	})
 	if err != nil {
 		return "", err
