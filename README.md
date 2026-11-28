@@ -1,58 +1,105 @@
 # Starlit Sync
 
-Syncthing tabanlı, yumuşak pembe Starlit temalı dosya eşitleme uygulaması. Bulut hesabı gerekmez; dosyalar cihazların arasında eşitlenir. Gerçek [Syncthing fork'u](https://github.com/syncthing/syncthing), taban sürüm **v2.1.7**.
+**English** · [Türkçe](README.tr.md)
 
-![Starlit Sync arayüzü](docs/screenshots/starlit-sync.png)
+A [Syncthing](https://github.com/syncthing/syncthing) fork with the soft pink Starlit theme and simpler synchronization settings. Your files move directly between your devices; no cloud account is required.
 
-## Daha kolay kullanım
+Based on **Syncthing v2.1.7**. Starlit Sync and standard Syncthing can connect to each other.
 
-- Ana ekrandan klasör ekle, cihaz bağla, cihaz kimliğini göster ve ayarlara ulaş.
-- **Kolay ayarlar**: cihaz adı, Sınırsız / Dengeli / Düşük hız profilleri, özel hız sınırları ve yerel ağ sınırı. Hazır profiller yalnız indirme ve gönderme hızını değiştirir. Veri kotası uygulamaz.
-- **Klasör > Genel**: Çift yönlü / Buradan yalnız gönder / Buraya yalnız al. Otomatik algılama ve önceki sürümleri saklama aynı ekranda. Paylaşım, sürüm saklama süresi ve tüm gelişmiş Syncthing seçenekleri korunur.
-- Türkçe ve Syncthing'in diğer arayüz dilleri. Yeni metinlerin Türkçe çevirileri dahildir; diğer diller İngilizce metne düşer.
-- Açık/koyu sistem ayarından bağımsız **Starlit · Yumuşak Pembe** teması. Diğer temalar Ayarlar > GUI altında seçilebilir.
+![Starlit Sync workspace](docs/screenshots/starlit-sync.png)
 
-## Windows'ta başlat
+## What changed
 
-Portable paketin tamamını bir klasöre çıkart ve `Start-StarlitSync.ps1` dosyasını PowerShell ile çalıştır. Arayüz varsayılan olarak **http://127.0.0.1:8385** adresindedir. İlk açılışta bu port doluysa boş port seçilir; gerçek adres logda görünür.
+- A cohesive dark workspace with a soft pink accent, live transfer rates, folder paths and sync directions visible at a glance.
+- **Easy settings** for device name, speed presets, custom limits and local network limits.
+- Plain descriptions for **two-way**, **send-only** and **receive-only** folders, alongside change detection and file versioning.
+- The complete Syncthing sharing, encryption, authentication and advanced configuration tools remain available.
+- Turkish translations for the new interface. Other Syncthing languages remain available, with English fallback for new strings.
+- A separate Starlit configuration directory and disabled upstream binary upgrades.
 
-Starlit Sync varsayılan olarak `%LOCALAPPDATA%/StarlitSync` altında kendi kimlik ve ayarlarını oluşturur. macOS: `~/Library/Application Support/StarlitSync`; Linux: `$XDG_STATE_HOME/starlit-sync` veya `~/.local/state/starlit-sync`. Mevcut Syncthing ayarları otomatik alınmaz. Anahtarlar, veritabanı ve kimlik ayrıdır. Başlatıcı, başka uygulamaların `STHOMEDIR` değerini de kullanmaz. Doğrudan binary çağırırken verdiğin `--home` / `STHOMEDIR` yolları önceliklidir.
+![Easy settings](docs/screenshots/easy-settings.png)
 
-Diğer cihazda Starlit Sync **veya standart Syncthing** kullanabilirsin. Cihaz kimliğini ekle, karşı tarafta isteği kabul et; ardından klasörü paylaş ve iki tarafta kabul et. Syncthing keşif/aktarma altyapısı ve protokolü korunur.
+## Get started on Windows
 
-Silme işlemleri de eşitlenebilir. Yalnız alma bir yedek değildir. Sürümleme yalnız uzaktaki değişikliklerin değiştirdiği veya sildiği dosyaları saklar; yerel düzenlemelerin için ayrı yedek kullan. Mevcut üretim ayarlarını taşımadan önce yedekle ve aynı kimliği iki programda birlikte çalıştırma.
+Download the Windows artifact from the latest successful [Starlit Sync build](https://github.com/hfatih/starlit-sync/actions/workflows/starlit-sync.yml), extract the whole package, and run **starlit-sync.exe**. The browser opens automatically. You can also run `Start-StarlitSync.ps1`, which explicitly selects Starlit's own configuration directory.
 
-## Kaynaktan derle
+The default interface address is **http://127.0.0.1:8385**. On first launch, a free port is selected if the default is occupied; the actual address is printed in the log.
 
-Go **1.26.2 veya üzeri** gerekir. Windows ürün adı/simgesi için önce `go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0` çalıştır ve Go bin dizinini PATH’e ekle. Arayüz için Node/npm kurulumu veya frontend build işlemi gerekmez.
+1. Run Starlit Sync or standard Syncthing on the other device.
+2. Use **Add Remote Device** to add its device ID. Accept the connection on the other device.
+3. Add a folder, choose how it should sync, and select the device in **Sharing**.
+4. Accept the folder on the other device and choose its local destination.
+
+Both devices need to be running and connected for files to transfer. Local/global discovery, NAT traversal and relay support are inherited from Syncthing.
+
+## Understand your settings
+
+| Folder mode | This device sends local changes | This device applies remote changes |
+| --- | --- | --- |
+| Two-way | Yes | Yes |
+| Send-only | Yes | No |
+| Receive-only | No | Yes |
+
+Deletions can synchronize too. Receive-only is not a backup. File versioning retains files replaced or deleted by **remote** changes; it does not back up local edits.
+
+**Easy settings** offers three speed profiles. Unlimited uses `0 / 0`, Balanced uses `2048 / 512 KiB/s`, and Low bandwidth uses `512 / 128 KiB/s` for download/upload. Selecting a profile changes only those two limits. You can enter custom whole-number limits; `0` means unlimited and `1024 KiB/s = 1 MiB/s`. These are speed limits, not data quotas. Local transfers are limited only when the LAN option is enabled. Changes apply after **Save**; closing the dialog lets you discard them.
+
+Use **File Versioning** for retention settings and **Advanced** for scan timing and the remaining options. The theme can be changed under **Settings → GUI**.
+
+## Configuration and existing installations
+
+| Platform | Default configuration and data directory |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%/StarlitSync` |
+| macOS | `~/Library/Application Support/StarlitSync` |
+| Linux | `$XDG_STATE_HOME/starlit-sync` or `~/.local/state/starlit-sync` |
+
+Starlit creates its own device identity, keys and database. Existing Syncthing configuration is **not imported automatically**. Explicit `--home`, `--config`, `--data` and their environment overrides still work. The PowerShell launcher explicitly sets Starlit's own `--home`.
+
+Back up configuration before an intentional migration. Never run two processes using the same device identity and database at the same time.
+
+## Build from source
+
+Requires **Go 1.26.2+**. The interface is embedded; there is no npm install or frontend build step.
+
+On Windows, install the upstream Windows resource tool once so the executable includes the Starlit product name and icon. Ensure the Go bin directory is on `PATH`:
 
 ```powershell
+go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
 ./Build-StarlitSync.ps1
 ./Start-StarlitSync.ps1
 ```
 
-Linux/macOS:
+On Linux/macOS:
 
 ```sh
 go run build.go -no-upgrade -version v2.1.7-starlit.1 build syncthing
 ./starlit-sync serve
 ```
 
-`syncthing` build hedefinin adı upstream uyumluluğu için korunur; çıktı `starlit-sync` / `starlit-sync.exe` olur. Resmi build varsayılanı `noupgrade` kullanır. Syncthing'in otomatik binary güncelleyicisi fork'un üzerine yazamaz. Güncellemeler bu fork'tan yeniden derlenerek veya doğrulanmış yeni paket alınarak yapılır.
+The upstream build target remains named `syncthing`; the output is `starlit-sync` or `starlit-sync.exe`. Builds default to `noupgrade`, so Syncthing's binary updater cannot replace this fork. Update by building or installing a new Starlit package.
 
-## Kontroller
+## Verification and development
 
 ```sh
 node --test script/starlit-controls.test.cjs
 go generate ./lib/api/auto
 go test -parallel 1 ./lib/config ./lib/locations ./lib/api ./lib/assets ./lib/build
-go run build.go -no-upgrade -version v2.1.7-starlit.1 build syncthing
 ```
 
-GitHub Actions Linux ve Windows'ta bu kontrolleri çalıştırıp portable binary artefaktı üretir. `starlit` bu fork'un ürün dalıdır; `main` upstream geçmişini korur. Güncellemelerde önce yeni kararlı Syncthing sürümünü bu dala birleştirip test et.
+GitHub Actions runs these checks and builds Linux/Windows artifacts. [Verification notes](docs/VERIFICATION.md) describe real headless-browser tests and interoperability checks against the official Syncthing executable.
 
-## Lisans ve kaynak
+Optional integration scripts:
 
-Syncthing ve bu fork **Mozilla Public License 2.0** kapsamındadır. [LICENSE](LICENSE) ve [AUTHORS](AUTHORS) korunur. Syncthing ile bağlantılı resmi ürün değildir. Protokol ve Go modül yolları upstream uyumluluğu için değiştirilmemiştir. [Özgün README](README.upstream.md) · [Syncthing belgeleri](https://docs.syncthing.net/).
+- `script/starlit-ui-check.cjs`: set `PLAYWRIGHT_MODULE` to an installed Playwright package and `CHROME_PATH` if Chrome is in a different location.
+- `script/starlit-peer-check.cjs`: set `SYNCTHING_PEER_BINARY` to a verified official Syncthing executable.
 
-İsteğe bağlı gerçek arayüz ve uyumluluk kontrolleri: `script/starlit-ui-check.cjs` için kurulu Playwright paketini `PLAYWRIGHT_MODULE` ile, Chrome yolunu gerekirse `CHROME_PATH` ile belirt. `script/starlit-peer-check.cjs` için doğrulanmış resmi Syncthing binary yolunu `SYNCTHING_PEER_BINARY` ile belirt. Her ikisi yeni geçici profiller ve yalnız loopback ağı kullanır. Yerel test raporları `qa-artifacts/` içine yazılır.
+Both create temporary profiles, use loopback-only networking, and write local reports to `qa-artifacts/`. They do not use production configuration.
+
+The product branch is **starlit**; **main** retains upstream history. Merge new stable Syncthing versions into `starlit` and run the checks before packaging.
+
+## License and attribution
+
+This fork and Syncthing are licensed under **Mozilla Public License 2.0**. Original [LICENSE](LICENSE), [AUTHORS](AUTHORS) and source notices are preserved. Starlit Sync is an independent project, not an official Syncthing product. Protocol identifiers and Go module paths are retained for upstream compatibility.
+
+[Original README](README.upstream.md) · [Syncthing documentation](https://docs.syncthing.net/) · [Report an issue](https://github.com/hfatih/starlit-sync/issues)

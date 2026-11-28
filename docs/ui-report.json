@@ -33,6 +33,14 @@
       "passed": true
     },
     {
+      "name": "overview follows the existing transfer-unit preference",
+      "passed": true
+    },
+    {
+      "name": "desktop folder and device sections share a row in the correct order",
+      "passed": true
+    },
+    {
       "name": "mobile dashboard and quick settings have no horizontal overflow",
       "passed": true
     }

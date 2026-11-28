@@ -149,13 +149,35 @@ let browser;
             await page.evaluate(() => $('#editFolder').modal('hide'));
             await page.locator('#editFolder').waitFor({ state: 'hidden' });
         });
+        await check('overview follows the existing transfer-unit preference', async () => {
+            const toggle = page.locator('.starlit-local-section button[data-target="#device-this"]');
+            await toggle.click();
+            const units = page.locator('#device-this [ng-click="toggleUnits()"]').first();
+            await units.click();
+            assert.match(await page.locator('.starlit-transfer-strip').innerText(), /bps/);
+            await units.click();
+            assert.match(await page.locator('.starlit-transfer-strip').innerText(), /B\/s/);
+            await toggle.click();
+            await page.locator('#device-this').waitFor({ state: 'hidden' });
+        });
+        await check('desktop folder and device sections share a row in the correct order', async () => {
+            const positions = await page.evaluate(() => {
+                const folder = document.querySelector('.starlit-folders').getBoundingClientRect();
+                const device = document.querySelector('.starlit-devices').getBoundingClientRect();
+                return { folderTop: folder.top, deviceTop: device.top, folderLeft: folder.left, deviceLeft: device.left };
+            });
+            assert.ok(Math.abs(positions.folderTop - positions.deviceTop) < 2);
+            assert.ok(positions.folderLeft < positions.deviceLeft);
+        });
         await page.screenshot({ path: path.join(outDir, 'dashboard.png'), fullPage: true });
         await check('mobile dashboard and quick settings have no horizontal overflow', async () => {
             await page.setViewportSize({ width: 390, height: 844 });
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
             await openSettings();
             assert.equal(await page.evaluate(() => document.querySelector('#settings .modal-dialog').getBoundingClientRect().right <= innerWidth), true);
-            await page.screenshot({ path: path.join(outDir, 'mobile.png'), fullPage: true });
+            await page.locator('#settings [ng-click="saveSettings()"]').scrollIntoViewIfNeeded();
+            assert.equal(await page.locator('#settings [ng-click="saveSettings()"]').isVisible(), true);
+            await page.screenshot({ path: path.join(outDir, 'mobile.png'), fullPage: false });
         });
         result.errors = [...new Set(result.errors)];
     } finally {

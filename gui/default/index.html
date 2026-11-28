@@ -133,20 +133,31 @@
 
     <div class="container content">
 
+
       <section class="starlit-toolbar" ng-if="authenticated" aria-label="{{'Sync shortcuts' | translate}}">
-        <div class="starlit-toolbar-copy"><span class="starlit-eyebrow">STARLIT SYNC</span><h1 translate>Your files, together.</h1><p translate>Choose a folder. Connect a device. Keep them in sync.</p></div>
+        <div class="starlit-toolbar-copy">
+          <div class="starlit-page-context"><span translate>Overview</span><span class="starlit-context-divider">/</span><span>{{thisDeviceName()}}</span></div>
+          <div class="starlit-page-title"><h1 translate>Synchronization</h1>
+            <span class="starlit-status" ng-switch="syncthingStatus()">
+              <span ng-switch-when="sync"><i class="fas fa-sync-alt" aria-hidden="true"></i> <span translate>Syncing</span></span>
+              <span ng-switch-when="notify"><i class="fas fa-exclamation-circle" aria-hidden="true"></i> <span translate>Needs attention</span></span>
+              <span ng-switch-when="pause"><i class="fas fa-pause" aria-hidden="true"></i> <span translate>Paused</span></span>
+              <span ng-switch-default><i class="fas fa-check" aria-hidden="true"></i> <span translate>Ready</span></span>
+            </span>
+          </div>
+          <p translate>Manage the folders you share and the devices you trust.</p>
+        </div>
         <div class="starlit-toolbar-actions">
-          <button type="button" class="btn btn-primary" ng-click="addFolder()"><span class="fas fa-plus" aria-hidden="true"></span> <span translate>Add Folder</span></button>
-          <button type="button" class="btn btn-default" ng-click="addDevice()"><span class="fas fa-laptop" aria-hidden="true"></span> <span translate>Add Remote Device</span></button>
           <button type="button" class="btn btn-default" ng-click="showSettings()"><span class="fas fa-sliders" aria-hidden="true"></span> <span translate>Easy settings</span></button>
+          <button type="button" class="btn btn-primary" ng-click="addFolder()"><span class="fas fa-plus" aria-hidden="true"></span> <span translate>Add Folder</span></button>
         </div>
       </section>
-      <aside class="starlit-start" ng-if="authenticated && otherDevices().length === 0">
-        <span class="fas fa-link" aria-hidden="true"></span>
-        <div><strong translate>Connect your first device</strong><p translate>Install Starlit Sync or Syncthing on the other device. Add its device ID here, accept the connection there, then share a folder on both devices.</p></div>
-        <button type="button" class="btn btn-default btn-sm" ng-click="showDeviceIdentification(thisDevice())" translate>Show ID</button>
-      </aside>
 
+      <div class="starlit-transfer-strip" ng-if="authenticated" aria-label="{{'Transfer overview' | translate}}">
+        <div class="starlit-transfer-item"><span class="starlit-transfer-icon"><i class="fas fa-arrow-down" aria-hidden="true"></i></span><div><span translate>Download Rate</span><strong><span ng-if="!metricRates">{{connectionsTotal.inbps | alwaysNumber | binary}}<small>B/s</small></span><span ng-if="metricRates">{{connectionsTotal.inbps*8 | alwaysNumber | metric}}<small>bps</small></span></strong></div></div>
+        <div class="starlit-transfer-item"><span class="starlit-transfer-icon"><i class="fas fa-arrow-up" aria-hidden="true"></i></span><div><span translate>Upload Rate</span><strong><span ng-if="!metricRates">{{connectionsTotal.outbps | alwaysNumber | binary}}<small>B/s</small></span><span ng-if="metricRates">{{connectionsTotal.outbps*8 | alwaysNumber | metric}}<small>bps</small></span></strong></div></div>
+        <div class="starlit-transfer-item"><span class="starlit-transfer-icon"><i class="far fa-copy" aria-hidden="true"></i></span><div><span translate>Local files</span><strong>{{localStateTotal.files | alwaysNumber | localeNumber}}<small>{{localStateTotal.bytes | alwaysNumber | binary}}B</small></strong></div></div>
+      </div>
 
       <!-- Panel: Open, no auth -->
 
@@ -390,12 +401,14 @@
       </div>
 
       <!-- First regular row -->
-      <div ng-if="authenticated" class="row">
+      <div ng-if="authenticated" class="row starlit-dashboard">
 
         <!-- Folder list (top left) -->
 
-        <div class="col-md-6" aria-labelledby="folder_list" role="region" >
-          <h3 id="folder_list"><span translate>Folders</span><span ng-if="folderList().length > 1"> ({{folderList().length}})</span></h3>
+        <div class="col-md-6 starlit-folders" aria-labelledby="folder_list" role="region">
+
+          <div class="starlit-section-head"><div><h2 id="folder_list"><span translate>Folders</span><span class="starlit-count">{{folderList().length}}</span></h2><p translate>Your shared folders and their current state.</p></div></div>
+          <div class="starlit-empty" ng-if="folderList().length === 0"><span class="starlit-empty-icon fas fa-folder-open" aria-hidden="true"></span><h3 translate>No folders yet</h3><p translate>Add a folder above, then choose the devices that can access it.</p></div>
           <div ng-repeat="(folderGroupName, groupedFolders) in foldersGrouped">
             <h4 ng-if="folderGroupName !== ''">{{ folderGroupName }}
               <span ng-if="groupedFolders.length > 1 && folderGroupName.length > 0"> ({{groupedFolders.length}})</span>
@@ -406,7 +419,7 @@
                   <div class="panel-progress" ng-show="folderStatus(folder) == 'syncing'" ng-attr-style="width: {{syncPercentage(folder.id) | percent}}"></div>
                   <div class="panel-progress" ng-show="folderStatus(folder) == 'scanning' && scanProgress[folder.id] != undefined" ng-attr-style="width: {{scanPercentage(folder.id) | percent}}"></div>
                   <h4 class="panel-title">
-                    <div class="panel-icon hidden-xs">
+                    <div class="panel-icon starlit-folder-icon">
                       <span ng-if="folder.type == 'sendreceive'" class="fas fa-fw fa-folder"></span>
                       <span ng-if="folder.type == 'sendonly'" class="fas fa-fw fa-upload"></span>
                       <span ng-if="folder.type == 'receiveonly'" class="fas fa-fw fa-download"></span>
@@ -424,6 +437,8 @@
                       <span tooltip data-original-title="{{folder.label.length != 0 ? folder.id : ''}}">{{folder.label.length != 0 ? folder.label : folder.id}}</span>
                     </div>
                   </h4>
+
+                  <div class="starlit-folder-meta"><span class="starlit-folder-path" title="{{folder.path}}">{{folder.path}}</span><span class="starlit-direction" ng-switch="folder.type"><span ng-switch-when="sendonly" translate>Send Only</span><span ng-switch-when="receiveonly" translate>Receive Only</span><span ng-switch-when="receiveencrypted" translate>Receive Encrypted</span><span ng-switch-default translate>Send &amp; Receive</span></span><span class="fas fa-chevron-down starlit-expand" aria-hidden="true"></span></div>
                 </button>
                 <div id="folder-{{$parent.$index}}-{{$index}}" class="panel-collapse collapse" lazy-collapse>
                   <div class="panel-body less-padding" ng-if="lazyReady">
@@ -680,9 +695,7 @@
             <button type="button" class="btn btn-sm btn-default" ng-click="rescanAllFolders()" ng-if="folderList().length > 0" ng-disabled="!isAtleastOneFolderPausedStateSetTo(false)">
               <span class="fas fa-refresh"></span>&nbsp;<span translate>Rescan All</span>
             </button>
-            <button type="button" class="btn btn-sm btn-default" ng-click="addFolder()">
-              <span class="fas fa-plus"></span>&nbsp;<span translate>Add Folder</span>
-            </button>
+
           </span>
           <div class="clearfix"></div>
           <hr class="visible-sm"/>
@@ -692,111 +705,15 @@
 
         <!-- This device -->
 
-        <div class="col-md-6" aria-label="{{'Devices' | translate}}" role="region">
-          <h3 translate>This Device</h3>
-          <div class="panel panel-default" ng-repeat="deviceCfg in [thisDevice()]">
-            <button class="btn panel-heading" data-toggle="collapse" data-target="#device-this" aria-expanded="true">
-              <h4 class="panel-title">
-                <identicon class="panel-icon" data-value="deviceCfg.deviceID"></identicon>
-                <div class="panel-title-text">{{deviceName(deviceCfg)}}</div>
-              </h4>
-            </button>
-            <div id="device-this" class="panel-collapse collapse in" lazy-collapse>
-              <div class="panel-body less-padding" ng-if="lazyReady">
-                <table class="table table-condensed table-striped table-auto">
-                  <tbody>
-                    <tr>
-                      <th><span class="fas fa-fw fa-cloud-download-alt"></span>&nbsp;<span translate>Download Rate</span></th>
-                      <td class="text-right">
-                        <a href="#" class="toggler" ng-click="toggleUnits()">
-                          <span ng-if="!metricRates">{{connectionsTotal.inbps | binary}}B/s</span>
-                          <span ng-if="metricRates">{{connectionsTotal.inbps*8 | metric}}bps</span>
-                          ({{connectionsTotal.inBytesTotal | binary}}B)
-                          <small ng-if="config.options.maxRecvKbps > 0"><br/>
-                            <i class="text-muted"><span translate>Limit</span>:
-                              <span ng-if="!metricRates">{{config.options.maxRecvKbps*1024 | binary}}B/s</span>
-                              <span ng-if="metricRates">{{config.options.maxRecvKbps*1024*8 | metric}}bps</span>
-                              <span ng-if="config.options.limitBandwidthInLan">
-                                (<span translate>Applied to LAN</span>)
-                              </span>
-                            </i>
-                          </small>
-                        </a>
-                      </td>
-                    </tr>
-                    <tr>
-                      <th><span class="fas fa-fw fa-cloud-upload-alt"></span>&nbsp;<span translate>Upload Rate</span></th>
-                      <td class="text-right">
-                        <a href="#" class="toggler" ng-click="toggleUnits()">
-                          <span ng-if="!metricRates">{{connectionsTotal.outbps | binary}}B/s</span>
-                          <span ng-if="metricRates">{{connectionsTotal.outbps*8 | metric}}bps</span>
-                          ({{connectionsTotal.outBytesTotal | binary}}B)
-                          <small ng-if="config.options.maxSendKbps > 0"><br/>
-                            <i class="text-muted"><span translate>Limit</span>:
-                              <span ng-if="!metricRates">{{config.options.maxSendKbps*1024 | binary}}B/s</span>
-                              <span ng-if="metricRates">{{config.options.maxSendKbps*1024*8 | metric}}bps</span>
-                              <span ng-if="config.options.limitBandwidthInLan">
-                                (<span translate>Applied to LAN</span>)
-                              </span>
-                            </i>
-                          </small>
-                        </a>
-                      </td>
-                    </tr>
-                    <tr>
-                      <th><span class="fas fa-fw fa-home"></span>&nbsp;<span translate>Local State (Total)</span></th>
-                      <td class="text-right">
-                          <span tooltip data-original-title="{{localStateTotal.files | alwaysNumber | localeNumber}} {{'files' | translate}}, {{ localStateTotal.directories | alwaysNumber | localeNumber}} {{'directories' | translate}}, ~{{ localStateTotal.bytes | binary}}B">
-                            <span class="far fa-copy"></span>&nbsp;{{localStateTotal.files | alwaysNumber | localeNumber}}&ensp;
-                            <span class="far fa-folder"></span>&nbsp;{{localStateTotal.directories| alwaysNumber | localeNumber}}&ensp;
-                            <span class="far fa-hdd"></span>&nbsp;~{{localStateTotal.bytes | binary}}B
-                          </span>
-                      </td>
-                    </tr>
-                    <tr>
-                      <th><span class="fas fa-fw fa-sitemap"></span>&nbsp;<span translate>Listeners</span></th>
-                      <td class="text-right">
-                        <span class="data" tooltip data-original-title="{{'Show detailed listener status' | translate}}.">
-                          <a href="" ng-class="{'text-success': listenersTotal > 0 && listenersFailed.length == 0, 'text-danger': listenersTotal > 0 && listenersFailed.length == listenersTotal}" ng-click="showListenerStatus()">
-                            {{listenersTotal-listenersFailed.length}}/{{listenersTotal}}
-                          </a>
-                        </span>
-                      </td>
-                    </tr>
-                    <tr ng-if="system.discoveryEnabled">
-                      <th><span class="fas fa-fw fa-map-signs"></span>&nbsp;<span translate>Discovery</span></th>
-                      <td class="text-right">
-                        <span class="data" tooltip data-original-title="{{'Show detailed discovery status' | translate}}.">
-                          <a href="" ng-class="{'text-success': discoveryFailed.length == 0, 'text-danger': discoveryFailed.length == discoveryTotal}" ng-click="showDiscoveryStatus()">
-                            {{discoveryTotal-discoveryFailed.length}}/{{discoveryTotal}}
-                          </a>
-                        </span>
-                      </td>
-                    </tr>
-                    <tr>
-                      <th><span class="far fa-fw fa-clock"></span>&nbsp;<span translate>Uptime</span></th>
-                      <td class="text-right">{{system.uptime | duration:"m"}}</td>
-                    </tr>
-                    <tr>
-                      <th><span class="fas fa-fw fa-qrcode"></span>&nbsp;<span translate>Identification</span></th>
-                      <td class="text-right">
-                        <span tooltip data-original-title="{{'Click to see full identification string and QR code.' | translate}}">
-                          <a href="" ng-click="showDeviceIdentification(thisDevice())">{{deviceShortID(deviceCfg.deviceID)}}</a>
-                        </span>
-                      </td>
-                    </tr>
-                    <tr>
-                      <th><span class="fas fa-fw fa-tag"></span>&nbsp;<span translate>Version</span></th>
-                      <td class="text-right no-overflow-ellipse">{{versionString()}}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
+        <div class="col-md-6 starlit-devices" aria-label="{{'Devices' | translate}}" role="region">
           <!-- Remote devices -->
-          <h3><span translate>Remote Devices</span> <span ng-if="otherDevices().length > 1"> ({{otherDevices().length}})</span></h3>
+
+          <div class="starlit-section-head"><div><h2><span translate>Devices</span><span class="starlit-count">{{otherDevices().length}}</span></h2><p translate>Connections are approved on both sides.</p></div><button type="button" class="btn btn-default starlit-add-device" ng-click="addDevice()" aria-label="{{'Add Remote Device' | translate}}"><span class="fas fa-plus" aria-hidden="true"></span></button></div>
+          <div class="starlit-device-empty" ng-if="otherDevices().length === 0">
+            <span class="starlit-empty-icon fas fa-laptop" aria-hidden="true"></span><h3 translate>Connect another device</h3><p translate>Add its device ID, then accept the connection on the other device.</p>
+            <button type="button" class="btn btn-default" ng-click="addDevice()"><span class="fas fa-plus" aria-hidden="true"></span> <span translate>Add Remote Device</span></button>
+            <div class="starlit-id-share"><span translate>Connecting from the other device?</span><button type="button" class="starlit-text-button" ng-click="showDeviceIdentification(thisDevice())" translate>Show ID</button></div>
+          </div>
           <div ng-repeat="(deviceGroupName, groupedDevices) in devicesGrouped">
             <h4>{{ deviceGroupName }}
               <span ng-if="groupedDevices.length > 1 && deviceGroupName.length > 0"> ({{groupedDevices.length}})</span>
@@ -1011,7 +928,7 @@
                 </div>
               </div>
             </div>
-          <div class="form-group">
+          <div class="form-group starlit-device-bulk" ng-if="otherDevices().length > 0">
             <span class="pull-right">
               <button type="button" class="btn btn-sm btn-default" ng-click="setAllDevicesPause(true)" ng-if="isAtleastOneDevicePausedStateSetTo(false)">
                 <span class="fas fa-pause"></span>&nbsp;<span translate>Pause All</span>
@@ -1022,15 +939,118 @@
               <button type="button" class="btn btn-sm btn-default" ng-click="globalChanges()">
                 <span class="fas fa-fw fa-info-circle"></span>&nbsp;<span translate>Recent Changes</span>
               </button>
-              <button type="button" class="btn btn-sm btn-default" ng-click="addDevice()">
-                <span class="fas fa-plus"></span>&nbsp;<span translate>Add Remote Device</span>
-              </button>
+
             </span>
             <div class="clearfix"></div>
+          </div>
+          <div class="starlit-local-section">
+          <h3 class="starlit-local-title" translate>This Device</h3>
+          <div class="panel panel-default" ng-repeat="deviceCfg in [thisDevice()]">
+            <button class="btn panel-heading" data-toggle="collapse" data-target="#device-this" aria-expanded="false">
+              <h4 class="panel-title">
+                <identicon class="panel-icon" data-value="deviceCfg.deviceID"></identicon>
+                <div class="panel-title-text">{{deviceName(deviceCfg)}}</div><span class="fas fa-chevron-down starlit-local-expand" aria-hidden="true"></span>
+              </h4>
+            </button>
+            <div id="device-this" class="panel-collapse collapse" lazy-collapse>
+              <div class="panel-body less-padding" ng-if="lazyReady">
+                <table class="table table-condensed table-striped table-auto">
+                  <tbody>
+                    <tr>
+                      <th><span class="fas fa-fw fa-cloud-download-alt"></span>&nbsp;<span translate>Download Rate</span></th>
+                      <td class="text-right">
+                        <a href="#" class="toggler" ng-click="toggleUnits()">
+                          <span ng-if="!metricRates">{{connectionsTotal.inbps | binary}}B/s</span>
+                          <span ng-if="metricRates">{{connectionsTotal.inbps*8 | metric}}bps</span>
+                          ({{connectionsTotal.inBytesTotal | binary}}B)
+                          <small ng-if="config.options.maxRecvKbps > 0"><br/>
+                            <i class="text-muted"><span translate>Limit</span>:
+                              <span ng-if="!metricRates">{{config.options.maxRecvKbps*1024 | binary}}B/s</span>
+                              <span ng-if="metricRates">{{config.options.maxRecvKbps*1024*8 | metric}}bps</span>
+                              <span ng-if="config.options.limitBandwidthInLan">
+                                (<span translate>Applied to LAN</span>)
+                              </span>
+                            </i>
+                          </small>
+                        </a>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th><span class="fas fa-fw fa-cloud-upload-alt"></span>&nbsp;<span translate>Upload Rate</span></th>
+                      <td class="text-right">
+                        <a href="#" class="toggler" ng-click="toggleUnits()">
+                          <span ng-if="!metricRates">{{connectionsTotal.outbps | binary}}B/s</span>
+                          <span ng-if="metricRates">{{connectionsTotal.outbps*8 | metric}}bps</span>
+                          ({{connectionsTotal.outBytesTotal | binary}}B)
+                          <small ng-if="config.options.maxSendKbps > 0"><br/>
+                            <i class="text-muted"><span translate>Limit</span>:
+                              <span ng-if="!metricRates">{{config.options.maxSendKbps*1024 | binary}}B/s</span>
+                              <span ng-if="metricRates">{{config.options.maxSendKbps*1024*8 | metric}}bps</span>
+                              <span ng-if="config.options.limitBandwidthInLan">
+                                (<span translate>Applied to LAN</span>)
+                              </span>
+                            </i>
+                          </small>
+                        </a>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th><span class="fas fa-fw fa-home"></span>&nbsp;<span translate>Local State (Total)</span></th>
+                      <td class="text-right">
+                          <span tooltip data-original-title="{{localStateTotal.files | alwaysNumber | localeNumber}} {{'files' | translate}}, {{ localStateTotal.directories | alwaysNumber | localeNumber}} {{'directories' | translate}}, ~{{ localStateTotal.bytes | binary}}B">
+                            <span class="far fa-copy"></span>&nbsp;{{localStateTotal.files | alwaysNumber | localeNumber}}&ensp;
+                            <span class="far fa-folder"></span>&nbsp;{{localStateTotal.directories| alwaysNumber | localeNumber}}&ensp;
+                            <span class="far fa-hdd"></span>&nbsp;~{{localStateTotal.bytes | binary}}B
+                          </span>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th><span class="fas fa-fw fa-sitemap"></span>&nbsp;<span translate>Listeners</span></th>
+                      <td class="text-right">
+                        <span class="data" tooltip data-original-title="{{'Show detailed listener status' | translate}}.">
+                          <a href="" ng-class="{'text-success': listenersTotal > 0 && listenersFailed.length == 0, 'text-danger': listenersTotal > 0 && listenersFailed.length == listenersTotal}" ng-click="showListenerStatus()">
+                            {{listenersTotal-listenersFailed.length}}/{{listenersTotal}}
+                          </a>
+                        </span>
+                      </td>
+                    </tr>
+                    <tr ng-if="system.discoveryEnabled">
+                      <th><span class="fas fa-fw fa-map-signs"></span>&nbsp;<span translate>Discovery</span></th>
+                      <td class="text-right">
+                        <span class="data" tooltip data-original-title="{{'Show detailed discovery status' | translate}}.">
+                          <a href="" ng-class="{'text-success': discoveryFailed.length == 0, 'text-danger': discoveryFailed.length == discoveryTotal}" ng-click="showDiscoveryStatus()">
+                            {{discoveryTotal-discoveryFailed.length}}/{{discoveryTotal}}
+                          </a>
+                        </span>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th><span class="far fa-fw fa-clock"></span>&nbsp;<span translate>Uptime</span></th>
+                      <td class="text-right">{{system.uptime | duration:"m"}}</td>
+                    </tr>
+                    <tr>
+                      <th><span class="fas fa-fw fa-qrcode"></span>&nbsp;<span translate>Identification</span></th>
+                      <td class="text-right">
+                        <span tooltip data-original-title="{{'Click to see full identification string and QR code.' | translate}}">
+                          <a href="" ng-click="showDeviceIdentification(thisDevice())">{{deviceShortID(deviceCfg.deviceID)}}</a>
+                        </span>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th><span class="fas fa-fw fa-tag"></span>&nbsp;<span translate>Version</span></th>
+                      <td class="text-right no-overflow-ellipse">{{versionString()}}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
           </div>
         </div>
       </div> <!-- /row -->
 
+      <footer class="starlit-page-footer" ng-if="authenticated"><span>Starlit Sync <span class="starlit-footer-version">{{version.version}}</span></span><a href="https://github.com/syncthing/syncthing" target="_blank" rel="noopener" translate>Built on Syncthing</a></footer>
     </div> <!-- /container -->
   </div> <!-- /ng-cloak -->
 

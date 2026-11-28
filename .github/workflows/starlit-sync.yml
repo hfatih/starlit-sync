@@ -35,5 +35,7 @@ jobs:
             starlit-sync*
             Start-StarlitSync.ps1
             README.md
+            README.tr.md
+            docs/screenshots/
             LICENSE
             AUTHORS

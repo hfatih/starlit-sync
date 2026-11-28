@@ -50,6 +50,10 @@
     {
       "date": "2026-11-28",
       "decision": "Use the shared soft pink Starlit palette requested by Fatih; retain native Syncthing UI and save workflows."
+    },
+    {
+      "date": "2026-11-28",
+      "decision": "User requested a more polished UI: true transfer strip, 2-column folder/device workspace, folder path and direction previews, deliberate empty states and collapsed technical details. Preserve the soft pink palette."
     }
   ],
   "evidence": [],

@@ -16,3 +16,7 @@ Use AI Usage Hub's inspected theme tokens: #09090b background, #151519 surfaces,
 
 ## Verification
 Node built-in tests for preset boundaries and preservation; real headless browser interaction against an isolated instance, including save/cancel, custom limits, folder type persistence, keyboard/mobile layout and theme loading. Go config/API tests plus a Windows build. CI covers Node, affected Go packages, and Linux/Windows builds. Build artifacts remain uncommitted. Keep upstream main and make starlit the default branch of the fork.
+
+## Interface refinement
+
+The user requested a more polished interface and English/Turkish READMEs after the first implementation. The revision replaces the legacy equal-column dashboard with a coherent folder/device workspace, a real transfer strip, visible folder paths and directions, focused empty states, collapsed local technical details and mobile tabs. README.md is English; README.tr.md matches its content in Turkish. No engine or synchronization behavior changes in this revision.
