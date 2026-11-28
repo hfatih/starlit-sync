@@ -59,17 +59,14 @@ func starlitReadDirectory(rootPath, prefix string) (starlitDirectory, error) {
 		}
 	}
 	// os.Root enforces containment even if a symlink changes during the request.
-	root, err := os.OpenRoot(rootPath)
+	root, err := os.OpenRoot(rootPath + string(os.PathSeparator))
 	if err != nil {
 		return result, err
 	}
 	defer root.Close()
-	nested, err := root.OpenRoot(prefix)
-	if err != nil {
-		return result, err
-	}
-	defer nested.Close()
-	dir, err := nested.Open(".")
+	// OpenRoot checks the type after opening on Unix and can block on a FIFO.
+	// O_DIRECTORY rejects non-directories atomically; os.Root still confines links.
+	dir, err := root.OpenFile(prefix, os.O_RDONLY|starlitDirectoryFlags, 0)
 	if err != nil {
 		return result, err
 	}
