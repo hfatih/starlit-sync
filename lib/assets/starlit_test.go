@@ -31,3 +31,15 @@ func TestStarlitRapidThemeChangesInvalidateCachedAssets(t *testing.T) {
 		t.Fatalf("unchanged theme: %d", unchanged.Code)
 	}
 }
+
+func TestStarlitETagTakesPrecedenceOverCachedDate(t *testing.T) {
+	asset := Asset{Content: "starlit", Filename: "theme.css", Modified: time.Unix(100, 1).UTC()}
+	request := httptest.NewRequest(http.MethodGet, "/theme.css", nil)
+	request.Header.Set("If-None-Match", `"old-theme"`)
+	request.Header.Set("If-Modified-Since", time.Unix(200, 0).UTC().Format(http.TimeFormat))
+	changed := httptest.NewRecorder()
+	Serve(changed, request, asset)
+	if changed.Code != http.StatusOK || changed.Body.String() != "starlit" {
+		t.Fatalf("stale cache date overrode ETag: %d %q", changed.Code, changed.Body.String())
+	}
+}

@@ -45,13 +45,13 @@ func Serve(w http.ResponseWriter, r *http.Request, asset Asset) {
 	header.Set("ETag", etag)
 	header.Set("Last-Modified", asset.Modified.Format(http.TimeFormat))
 
-	t, err := http.ParseTime(r.Header.Get("If-Modified-Since"))
-	if err == nil && !asset.Modified.After(t) {
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-
-	if r.Header.Get("If-None-Match") == etag {
+	// An ETag validator takes precedence over a potentially stale cached date.
+	if match := r.Header.Get("If-None-Match"); match != "" {
+		if match == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	} else if t, err := http.ParseTime(r.Header.Get("If-Modified-Since")); err == nil && !asset.Modified.After(t) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
