@@ -6,7 +6,9 @@ A [Syncthing](https://github.com/syncthing/syncthing) fork with the soft pink St
 
 Based on [Syncthing v2.2.0](https://github.com/syncthing/syncthing/releases/tag/v2.2.0). Starlit Sync and standard Syncthing can connect to each other.
 
-**v2.2.0-starlit.2 · Local Git** compares a test folder with a separate send-only release folder. Inspect line diffs, select tested files, link issues, approve a local pull request and publish or revert it later. Review history stays on this computer. The review machine needs Git on PATH. The receiver only needs Syncthing.
+**v2.2.0-starlit.3 · Line selection** lets you publish one of five changes in `server.cfg`. Click the filename, tick the desired row and preview the result. The other four edits stay in test.
+
+**v2.2.0-starlit.2 · Local Git** compares a test folder with a separate send-only release folder. Link issues, approve a local pull request and publish or revert it later. Review history stays on this computer. The review machine needs Git on PATH. The receiver only needs Syncthing.
 
 [Setup, workflow and recovery](docs/LOCAL-GIT.md) · [Example screen](docs/screenshots/local-git.png)
 
@@ -114,7 +116,7 @@ go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
 On Linux/macOS:
 
 ```sh
-go run build.go -no-upgrade -version v2.2.0-starlit.2 build syncthing
+go run build.go -no-upgrade -version v2.2.0-starlit.3 build syncthing
 ./starlit-sync serve
 ```
 

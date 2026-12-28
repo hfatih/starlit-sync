@@ -1,6 +1,6 @@
 # Starlit Sync · Yerel Git
 
-**Amaç** — Test sunucusundaki bir dosyayı incelemeye al, diğer değişiklikleri beklet ve onayladığın dosyaları ayrı bir Syncthing paylaşımına aktar. Git geçmişi ve inceleme kayıtları Starlit cihazında kalır. Git için uzak sunucu, hesap veya ağ bağlantısı gerekmez.
+Test sunucusunda değişen satırları veya dosyaları seç, incele ve onayladığın değişiklikleri ayrı bir Syncthing paylaşımına aktar. Git geçmişi ve inceleme kayıtları Starlit cihazında kalır. Git için uzak sunucu, hesap veya ağ bağlantısı gerekmez.
 
 ![Yerel Git ekranında bir server.cfg satırının karşılaştırılması](screenshots/local-git.png)
 
@@ -14,13 +14,13 @@
 
 ## Örnek aktarım
 
-Testte `server.cfg` ve `bekle.lua` değişti. Yalnız port değişikliğini yayımlamak istiyorsun.
+Testte `server.cfg` içinde yan yana beş ayar değişti. Bir de `bekle.lua` düzenlendi. Şimdilik yalnızca `port 3010` satırını `port 3020` olarak yayımlamak istiyorsun.
 
 1. **Yerel Git** ekranında test ile gönderim klasörlerini seç. **Klasörleri karşılaştır** düğmesine bas. Büyük ağaçlar için `resources/cars` gibi bir alt klasör seçebilirsin.
-2. Dosya adına tıkla. Kırmızı satırlar gönderim klasöründeki mevcut hâli, yeşil satırlar önerilen hâli gösterir. Ayar dosyaları ayrıca işaretlenir. **Seçim dosya bazındadır.** Aynı dosyadaki başka satırları göndermek istemiyorsan testte düzenledikten sonra yeniden karşılaştır.
-3. Gerekirse **Sorunlar** sekmesinde kayıt aç. Yalnız `server.cfg` kutusunu işaretle. Başlığı ve test sonucunu yaz, istersen sorunu bağla. **İnceleme isteği aç** işlemi iki sürümü yerel Git’e kaydeder. Gönderim klasörüne yazmaz.
+2. **`server.cfg` adına tıkla.** Dosyanın yanındaki kutu dosyanın tamamını seçer. Açılan farkta solda mevcut, sağda testteki değer görünür. Yalnızca port satırının kutusunu işaretle. Sayaçta **1 / 5** görmelisin. **Seçilen değişiklikleri önizle** ile yalnız portun değiştiğini doğrula.
+3. Gerekirse **Sorunlar** sekmesinde kayıt aç. Başlığı ve test sonucunu yaz, istersen sorunu bağla. **İnceleme isteği aç** işlemi mevcut gönderim dosyasını ve yalnızca seçtiğin satırların uygulandığı yeni hâlini yerel Git’e kaydeder. Henüz gönderim klasörüne yazmaz.
 4. İsteği açık bırakabilir, yorum ekleyebilir, kapatıp yeniden açabilir veya onayını geri çekebilirsin. Sonraki oturumda aynı iki klasörü seçip **İncelemeler (PR)** sekmesine dön. Testi yapan kişi **Test ettim, onayla** ile onay verir. Bu adım elle verilir. Ayrı kullanıcı rolleri veya otomatik sunucu testi yoktur.
-5. Alıcıları ve dosyaları kontrol et. Silme varsa ayrıca onayla. Gönderim klasörü kimliğini yazıp **Seçilenleri canlıya gönder** düğmesine bas. `bekle.lua` testte kalır. Bir dosya seçildikten sonra değiştiyse ya da alıcı listesi farklıysa yeniden inceleme gerekir.
+5. Alıcıları ve dosyaları kontrol et. Dosya silme varsa ayrıca onayla. Gönderim klasörü kimliğini yazıp **Seçilenleri canlıya gönder** düğmesine bas. Test dosyasına dokunulmaz. Yeniden karşılaştırdığında diğer dört ayar ve `bekle.lua` hâlâ bekler. Onaydan sonra seçilen dosyanın iki taraftan birinde herhangi bir satırı veya alıcı listesi değişirse yeniden inceleme gerekir.
 6. **Aktarıldı** yerel gönderim klasörünün doğrulandığını gösterir. Karşı cihazın çevrimiçi olduğunu ve eşitlemenin tamamlandığını Starlit’in cihaz panelinden kontrol et. Syncthing dosyaları ayrı ayrı iletir. Sunucuyu yeniden başlatma veya çok dosyalı değişiklikleri tek anda etkinleştirme bu işlemin parçası değildir.
 
 ## Geri alma ve yarım kalan işlemler
@@ -32,6 +32,8 @@ Testte `server.cfg` ve `bekle.lua` değişti. Yalnız port değişikliğini yay�
 
 ## Kapsam
 
+- Satır seçimi iki tarafta da en fazla 512 KiB olan UTF-8 metinlerde 10.000 değişikliğe kadar kullanılabilir. Diğer dosyalarda veya yalnızca BOM ya da LF/CRLF farkı varsa dosyanın tamamını seçebilirsin.
+- Eklenen ve silinen satırları da seçebilirsin. Bir değişikliğin eski ve yeni değeri birlikte seçilir. Satır seçimi dosyanın söz dizimini doğrulamaz. Özellikle taşınan veya birbirine bağlı ayarlarda önizlemeyi kontrol et. Syncthing alıcıya seçimi uygulayan dosyayı eşitler.
 - Karşılaştırma yerel diskteki normal dosyaları SHA-256 ile karşılaştırır. Canlı makinedeki paylaşılmamış dosyaları okuyamaz. Syncthing dışlamaları, dışlanan üst dizinler, geçici dosyalar, dahili kayıtlar ve Git dizinleri atlanır. Bağlantılar ve özel dosyalar aktarılmaz.
 - Bir taramada iki taraf toplam 16 GiB ve 200.000 dizin girdisi sınırı uygulanır. Tek PR için iki sürümün toplamı en fazla 64 MiB ve 256 dosyadır. 512 KiB’tan büyük, ikili veya UTF-8 olmayan dosyalarda boyut ve içerik özeti görünür. Yeniden adlandırma, silme ve ekleme olarak görünür. Boş dizinler ve yalnız izin değişiklikleri izlenmez.
 - Arşiv yalnız incelenen dosyaları kapsar. Starlit klasörlerine `.git` yazılmaz. Aktif kayıtlar ve geri alma için arşiv ile inceleme dosyasını birlikte koru. Dosya sahibi, ACL ve diğer özel dosya özniteliklerinin birebir geri yüklenmesi desteklenmez.

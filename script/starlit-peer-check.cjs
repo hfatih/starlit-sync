@@ -85,20 +85,26 @@ async function startPeer(name, binary, port, syncPort) {
         fs.mkdirSync(test.path);
         const pending = 'pending.lua';
         fs.writeFileSync(path.join(test.path, pending), 'print("hold")');
-        fs.writeFileSync(path.join(test.path, 'server.cfg'), 'port 3020\n');
+        const testCfg = 'sv_hostname "Test"\r\nsv_maxclients 128\r\nport 3020\r\nset locale en\r\nset debug 1\r\n';
+        const originalCfg = 'sv_hostname "Canlı"\r\nsv_maxclients 32\r\nport 3010\r\nset locale tr\r\nset debug 0\r\n';
+        const proposedCfg = originalCfg.replace('3010','3020');
+        fs.writeFileSync(path.join(test.path, 'server.cfg'), testCfg);
         await a.api('config/folders/' + test.id, 'PUT', test);
         await a.api('db/scan?folder=' + test.id, 'POST');
         const live = path.join(a.home, 'one-way', 'server.cfg');
         const remote = path.join(b.home, 'one-way', 'server.cfg');
-        fs.writeFileSync(live, 'port 3010\n');
+        fs.writeFileSync(live, originalCfg);
         await a.api('db/scan?folder=one-way','POST');
         await waitFor(() => fs.existsSync(remote) && hash(remote) === hash(live), 'initial live configuration');
         const review = (action, args = {}) => a.api('starlit/review', 'POST', {test: test.id, live: 'one-way', action, ...args});
         const selected = (await review('compare')).files.filter(f => f.path === 'server.cfg');
-        const {items} = await review('create', {title: 'Config only', files: selected});
+        const {edits} = await review('preview', {files: selected});
+        assert.equal(edits.length, 5);
+        selected[0].lines = [edits.find(e => e.new === 'port 3020').id];
+        const {items} = await review('create', {title: 'Port only', files: selected});
         const id = items[0].id;
         await review('approve', {id});
-        assert.equal(fs.readFileSync(remote, 'utf8'), 'port 3010\n');
+        assert.equal(fs.readFileSync(remote, 'utf8'), originalCfg);
         const publish = async id => {
             await waitFor(async () => {
                 for (const name of [test.id, 'one-way']) {
@@ -109,7 +115,11 @@ async function startPeer(name, binary, port, syncPort) {
             await review('publish', {id, confirm: 'one-way'});
         };
         await publish(id);
-        await waitFor(() => fs.existsSync(remote) && fs.readFileSync(remote, 'utf8') === 'port 3020\n', 'only reviewed configuration on official peer');
+        await waitFor(() => fs.existsSync(remote) && fs.readFileSync(remote, 'utf8') === proposedCfg, 'only one reviewed setting on official peer');
+        assert.equal(fs.readFileSync(path.join(test.path,'server.cfg'),'utf8'), testCfg);
+        const remaining = (await review('compare')).files.filter(f => f.path === 'server.cfg');
+        assert.equal((await review('preview',{files:remaining})).edits.length,4);
+        checks.push('Only the selected port line reaches the peer. Four adjacent server.cfg edits remain pending and the test file stays intact.');
         assert.equal(fs.existsSync(path.join(b.home, 'one-way', pending)), false);
         assert.ok(fs.existsSync(target));
         assert.equal(fs.existsSync(path.join(b.home, 'one-way', '.git')), false);
@@ -117,8 +127,8 @@ async function startPeer(name, binary, port, syncPort) {
         const revert = (await review('rollback', {id})).items.at(-1);
         await review('approve', {id: revert.id});
         await publish(revert.id);
-        await waitFor(() => fs.existsSync(remote) && fs.readFileSync(remote,'utf8') === 'port 3010\n', 'reverted configuration on official peer');
-        assert.equal(fs.readFileSync(path.join(test.path, 'server.cfg'), 'utf8'), 'port 3020\n');
+        await waitFor(() => fs.existsSync(remote) && fs.readFileSync(remote,'utf8') === originalCfg, 'reverted configuration on official peer');
+        assert.equal(fs.readFileSync(path.join(test.path, 'server.cfg'), 'utf8'), testCfg);
         checks.push('A reviewed revert restores the previous config on the official peer while preserving the test version.');
         success=true;
     } finally {

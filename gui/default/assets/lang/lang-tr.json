@@ -740,5 +740,15 @@
     "Another review operation is running. Retry shortly.": "Başka bir inceleme sürüyor. Biraz sonra yeniden dene.",
     "Recover the interrupted release first": "Önce yarıda kalan aktarımı kurtar.",
     "Invalid, duplicate or excluded selection": "Geçersiz, yinelenen veya dışlanmış dosya seçildi.",
+    "Whole file": "Dosyanın tamamı",
+    "Clear line selection": "Seçilen satırları kaldır",
+    "selected lines": "satır seçildi",
+    "Clear": "Temizle",
+    "Full diff": "Tüm farkı göster",
+    "Choose lines": "Satırları seç",
+    "Release folder": "Gönderim klasörü",
+    "Preview selected changes": "Seçilen değişiklikleri önizle",
+    "No final newline": "Sonunda satır sonu yok",
+    "Invalid line selection. Compare again.": "Satır seçimi geçersiz. Yeniden karşılaştır.",
     "Name": "Ad"
 }

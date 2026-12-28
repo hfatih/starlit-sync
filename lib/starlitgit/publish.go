@@ -67,8 +67,12 @@ func (p *project) check(item *Review, v pair) ([]os.FileMode, error) {
 			return nil, stale(c.Path)
 		}
 		if item.Undo == 0 {
+			expected := c.After
+			if len(c.Lines) > 0 {
+				expected = c.Source
+			}
 			_, digest, _, err := v.test.read(c.Path, maxBatch, false)
-			if err != nil || digest != c.After {
+			if err != nil || digest != expected {
 				return nil, stale(c.Path)
 			}
 		}

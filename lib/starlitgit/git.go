@@ -121,6 +121,10 @@ func (g repository) read(ctx context.Context, commit, path, digest string) ([]by
 }
 
 func (g repository) diff(ctx context.Context, data contents) (string, error) {
+	return g.diffContext(ctx, data, "--unified=4")
+}
+
+func (g repository) diffContext(ctx context.Context, data contents, lines string) (string, error) {
 	for _, b := range [][]byte{data.before, data.after} {
 		if len(b) > 512<<10 || !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
 			return "", nil
@@ -138,7 +142,7 @@ func (g repository) diff(ctx context.Context, data contents) (string, error) {
 	if err = os.WriteFile(b, data.after, 0600); err != nil {
 		return "", err
 	}
-	output, err := g.run(ctx, nil, "diff", "--no-index", "--no-color", "--no-textconv", "--no-ext-diff", "--unified=4", "--", a, b)
+	output, err := g.run(ctx, nil, "diff", "--no-index", "--no-color", "--no-textconv", "--no-ext-diff", lines, "--", a, b)
 	if err != nil {
 		return "", err
 	}

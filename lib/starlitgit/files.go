@@ -32,6 +32,11 @@ type Change struct {
 	After   string `json:"after"`
 	OldSize int64  `json:"oldSize"`
 	Size    int64  `json:"size"`
+	// Source binds a partial review to the complete test file. After always
+	// identifies the bytes that will actually be published.
+	Lines  []string `json:"lines,omitempty"`
+	Source string   `json:"source,omitempty"`
+	Total  int      `json:"total,omitempty"`
 }
 
 type folder struct {
@@ -235,7 +240,7 @@ func (p pair) compare(ctx context.Context, prefix string) ([]Change, error) {
 		}
 		remaining -= size
 		if before != after {
-			changes = append(changes, Change{path, before, after, oldSize, size})
+			changes = append(changes, Change{Path: path, Before: before, After: after, OldSize: oldSize, Size: size})
 		}
 	}
 	sort.Slice(changes, func(i, j int) bool { return changes[i].Path < changes[j].Path })
@@ -252,7 +257,7 @@ func (p pair) selectFiles(files []Change) ([]contents, error) {
 	remaining := int64(maxBatch)
 	for i, c := range files {
 		key := fs.UnicodeLowercaseNormalized(c.Path)
-		if !p.allowed(c.Path) || seen[key] || c.Before == c.After {
+		if !p.allowed(c.Path) || seen[key] || c.Before == c.After || c.Source != "" || c.Total != 0 {
 			return nil, errors.New("Invalid, duplicate or excluded selection")
 		}
 		seen[key] = true

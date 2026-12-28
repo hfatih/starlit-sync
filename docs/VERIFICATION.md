@@ -1,9 +1,20 @@
 # Verification · 2026-12-29
 
+**v2.2.0-starlit.3** adds individual line selection. Tests used the Windows amd64 build with Go 1.27.5, `noupgrade`, local Git and disposable profiles.
+
+- All 54 [embedded browser checks](ui-report.json) passed without JavaScript errors. In [the line picker](screenshots/local-git.png), selecting one of five adjacent settings survived inspecting another file. The proposed diff and the saved review contained only the intended change. The check also covered whole-file selection, a 375 px viewport, publication and rollback. A dashboard check initially timed out during a modal transition. It now waits for the editor to finish closing.
+- All eight [peer checks](peer-report.json) passed with official Syncthing v2.2.0 over loopback. The receiver got only the port change from 3010 to 3020. The other four settings and the Lua script remained pending. The test file was unchanged. A reviewed revert restored the original receiver file. Both [coexistence checks](coexist-report.json) passed.
+- All 11 top-level local Git tests passed. Cases include CRLF, UTF-8 BOM, missing final newline, mixed additions and removals, partial file creation and deletion, invalid selections, stale input, approval and recovery. The optional Windows symlink subtest lacked the required privilege. The separate junction check passed.
+- The 12 Node tests, build-resource test, config, locations, API, assets, build and ignore packages and `go vet ./lib/starlitgit ./lib/api` passed. Two initial Windows runs reported temporary directory cleanup errors. The local Git and API suites passed on rerun in separate temporary directories. A disposable install with `-NoShortcut` preserved the executable, guides and screenshot hashes.
+
+Only disposable test directories were used. See [local review limits](LOCAL-GIT.md) for remote delivery and configuration validation.
+
+## Previous verification · 2026-12-29
+
 **v2.2.0-starlit.2** was built on Windows amd64 with Go 1.27.5 and `noupgrade`. The local review tests used Git 2.56.1.windows.2 and disposable Syncthing homes. No external Git host or production folder participated.
 
-- All 54 [embedded browser checks](ui-report.json) passed without JavaScript errors. The new flow opened an issue, linked a PR, compared a one-line config change, reloaded the board, published just the selected file and reviewed a revert. The API rejected an unauthenticated request and a Windows directory junction. The mobile layout was checked at 375 px.
-- All seven [peer checks](peer-report.json) passed with official Syncthing v2.2.0 over loopback. On the receive-only peer, `server.cfg` changed from port 3010 to 3020. The unselected Lua file stayed on the test side. A reviewed revert restored 3010 on the receiver and left the test folder at 3020. Both [coexistence checks](coexist-report.json) passed.
+- All 54 embedded browser checks passed without JavaScript errors. The new flow opened an issue, linked a PR, compared a one-line config change, reloaded the board, published just the selected file and reviewed a revert. The API rejected an unauthenticated request and a Windows directory junction. The mobile layout was checked at 375 px.
+- All seven peer checks passed with official Syncthing v2.2.0 over loopback. On the receive-only peer, `server.cfg` changed from port 3010 to 3020. The unselected Lua file stayed on the test side. A reviewed revert restored 3010 on the receiver and left the test folder at 3020. Both coexistence checks passed.
 - The seven top-level Git tests passed, including Git object verification, no configured remotes, stale inputs, changed recipients, explicit deletion confirmation, binary and empty files, interrupted writes, recovery conflicts, issue history and a concurrent resume attempt. Windows denied the privilege needed for the optional directory symlink subtest. The separate junction test ran successfully.
 - All 12 Node tests, the build-resource test, config, locations, API, assets, build and ignore packages passed. `go vet ./lib/starlitgit ./lib/api` passed. A disposable install with `-NoShortcut` preserved the executable, guides and screenshot hashes.
 

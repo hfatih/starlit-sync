@@ -21,7 +21,32 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
     vm.isDelete = function (f) { return !f.after; };
     vm.visible = function (f) { return f.path.toLowerCase().indexOf((vm.search || '').toLowerCase()) !== -1; };
     vm.selected = function () {
-        return (vm.changes || []).filter(function (f) { return vm.picks[f.path]; });
+        return (vm.changes || []).filter(function (f) { return vm.picks[f.path] || vm.lines[f.path]; });
+    };
+    function fileRequest(f) {
+        return vm.lines[f.path] ? angular.extend({}, f, {lines: vm.lines[f.path]}) : f;
+    }
+    function syncChecks(f) {
+        if (vm.preview !== f) { return; }
+        var selected = new Set(vm.lines[f.path]);
+        vm.edits.forEach(function (edit) { edit.checked = !!vm.picks[f.path] || selected.has(edit.id); });
+        vm.proposed = '';
+    }
+    vm.whole = function (f, value) {
+        delete vm.lines[f.path];
+        vm.picks[f.path] = value;
+        syncChecks(f);
+    };
+    vm.toggleLine = function () {
+        var path = vm.preview.path;
+        vm.picks[path] = false;
+        var selected = vm.edits.filter(function (e) { return e.checked; }).map(function (e) { return e.id; });
+        if (selected.length) { vm.lines[path] = selected; }
+        else { delete vm.lines[path]; }
+        vm.proposed = '';
+    };
+    vm.previewSelection = function () {
+        call('preview', {files: [fileRequest(vm.preview)]}, function (data) { vm.proposed = data.diff; });
     };
     vm.selectionSize = function () {
         return vm.selected().reduce(function (n, f) { return n + f.size + f.oldSize; }, 0);
@@ -33,6 +58,7 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
     function resetFiles() {
         vm.changes = null;
         vm.picks = Object.create(null);
+        vm.lines = Object.create(null);
         vm.search = '';
         vm.preview = null;
         vm.limit = 100;
@@ -97,11 +123,15 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         call('preview', args, function (data) {
             vm.preview = f;
             vm.diff = data.diff || '';
+            vm.edits = data.edits || [];
+            vm.lineLimit = 100;
+            vm.context = false;
+            syncChecks(f);
         });
     };
     vm.create = function (issue) {
         var args = {title: vm.form.title, note: vm.form.note || '', issue: vm.form.issue || 0};
-        if (!issue) { args.files = vm.selected(); }
+        if (!issue) { args.files = vm.selected().map(fileRequest); }
         call(issue ? 'issue' : 'create', args, function (data) {
             resetFiles();
             vm.show(data.items[data.items.length - 1]);

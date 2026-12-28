@@ -73,6 +73,7 @@ type Reply struct {
 	*Board
 	Files   []Change `json:"files,omitempty"`
 	Diff    string   `json:"diff,omitempty"`
+	Edits   []Edit   `json:"edits,omitempty"`
 	Warning string   `json:"warning,omitempty"`
 }
 
@@ -268,11 +269,19 @@ func (s *Service) Run(ctx context.Context, q Request) (Reply, error) {
 			if len(q.Files) != 1 {
 				return res, errors.New("Select one file")
 			}
+			q.Files = slices.Clone(q.Files)
 			blobs, e := v.selectFiles(q.Files)
 			if e != nil {
 				return res, e
 			}
-			res.Diff, err = p.repo.diff(ctx, blobs[0])
+			if q.Files[0].Lines == nil {
+				res.Edits, err = p.repo.edits(ctx, blobs[0])
+			} else {
+				err = p.repo.prepareLines(ctx, q.Files, blobs)
+			}
+			if err == nil {
+				res.Diff, err = p.repo.diff(ctx, blobs[0])
+			}
 		}
 	case "publish":
 		if item == nil || item.State != "approved" || q.Confirm != p.to.ID || p.from.Paused || p.to.Paused {
@@ -348,11 +357,14 @@ func (p *project) create(ctx context.Context, q Request, original *Review) error
 		defer v.close()
 		var data []contents
 		if item.Undo == 0 {
-			item.Files = q.Files
+			item.Files = slices.Clone(q.Files)
 			data, err = v.selectFiles(item.Files)
+			if err == nil {
+				err = p.repo.prepareLines(ctx, item.Files, data)
+			}
 		} else {
 			for _, c := range original.Files {
-				item.Files = append(item.Files, Change{c.Path, c.After, c.Before, c.Size, c.OldSize})
+				item.Files = append(item.Files, Change{Path: c.Path, Before: c.After, After: c.Before, OldSize: c.Size, Size: c.OldSize})
 			}
 			data, err = p.blobs(ctx, original)
 			if err == nil {
