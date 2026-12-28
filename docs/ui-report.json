@@ -41,6 +41,18 @@
       "passed": true
     },
     {
+      "name": "older simple versioning settings keep defaults and save fractional MiB exactly",
+      "passed": true
+    },
+    {
+      "name": "failed exclusion save keeps the selection and does not submit folder changes",
+      "passed": true
+    },
+    {
+      "name": "retry after a folder settings failure does not rewrite saved exclusions",
+      "passed": true
+    },
+    {
       "name": "Save persists literal exclusions and keeps existing advanced rules",
       "passed": true
     },
@@ -54,6 +66,10 @@
     },
     {
       "name": "late ignore successes and failures cannot overwrite a different folder editor",
+      "passed": true
+    },
+    {
+      "name": "a new folder stays paused until its ignore rules are saved successfully",
       "passed": true
     },
     {

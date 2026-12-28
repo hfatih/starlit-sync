@@ -123,9 +123,10 @@ node --test script/starlit-controls.test.cjs script/starlit-files.test.cjs
 go test build.go build_starlit_test.go
 go generate ./lib/api/auto
 go test -parallel 1 ./lib/config ./lib/locations ./lib/api ./lib/assets ./lib/build
+go test -parallel 1 -run '^(TestIgnores|TestEmptyIgnores|TestUnicodeLowercaseNormalized|TestIsInternal|TestRelUnrootedCheckedWindows|TestUnrootedCheckedSibling|TestLchown)$' ./lib/model ./lib/fs
 ```
 
-GitHub Actions bu kontrolleri çalıştırır, Linux/Windows paketlerini üretir ve 49 kontrole sahip gömülü arayüz testini Linux üzerinde çalıştırır. On dokuz pencere ve ana form sekmeleri masaüstü/mobil boyutlarında; klavye, görünür pencere düğmeleri, tema değişimi ve giriş akışıyla birlikte sınanır. [Doğrulama notları](docs/VERIFICATION.md), gerçek arayüz testlerini ve resmi Syncthing uygulamasıyla yapılan uyumluluk sınamalarını açıklar.
+GitHub Actions bu kontrolleri çalıştırır, Linux/Windows paketlerini üretir ve 53 kontrole sahip gömülü arayüz testini Linux üzerinde çalıştırır. On dokuz pencere ve ana form sekmeleri masaüstü/mobil boyutlarında; klavye, görünür pencere düğmeleri, tema değişimi ve giriş akışıyla birlikte sınanır. [Doğrulama notları](docs/VERIFICATION.md), gerçek arayüz testlerini ve resmi Syncthing uygulamasıyla yapılan uyumluluk sınamalarını açıklar.
 
 İsteğe bağlı bütünleşme kontrolleri:
 

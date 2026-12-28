@@ -123,9 +123,10 @@ node --test script/starlit-controls.test.cjs script/starlit-files.test.cjs
 go test build.go build_starlit_test.go
 go generate ./lib/api/auto
 go test -parallel 1 ./lib/config ./lib/locations ./lib/api ./lib/assets ./lib/build
+go test -parallel 1 -run '^(TestIgnores|TestEmptyIgnores|TestUnicodeLowercaseNormalized|TestIsInternal|TestRelUnrootedCheckedWindows|TestUnrootedCheckedSibling|TestLchown)$' ./lib/model ./lib/fs
 ```
 
-GitHub Actions runs these checks, builds Linux/Windows artifacts, and runs the complete 49-check embedded UI suite on Linux. Nineteen dialogs and all main form tabs are checked across desktop/mobile sizes, including keyboard operation, persistent dialog actions, theme changes and authentication. [Verification notes](docs/VERIFICATION.md) describe real headless-browser tests and interoperability checks against the official Syncthing executable.
+GitHub Actions runs these checks, builds Linux/Windows artifacts, and runs the complete 53-check embedded UI suite on Linux. Nineteen dialogs and all main form tabs are checked across desktop/mobile sizes, including keyboard operation, persistent dialog actions, theme changes and authentication. [Verification notes](docs/VERIFICATION.md) describe real headless-browser tests and interoperability checks against the official Syncthing executable.
 
 Optional integration scripts:
 
