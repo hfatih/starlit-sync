@@ -29,7 +29,8 @@ jobs:
       - run: go test -parallel 1 -run '^(TestIgnores|TestEmptyIgnores|TestUnicodeLowercaseNormalized|TestIsInternal|TestRelUnrootedCheckedWindows|TestUnrootedCheckedSibling|TestLchown)$' ./lib/model ./lib/fs
       - if: runner.os == 'Windows'
         run: go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
-      - run: go run build.go -no-upgrade -version v2.2.0-starlit.1 build syncthing
+      - run: go test ./lib/starlitgit
+      - run: go run build.go -no-upgrade -version v2.2.0-starlit.2 build syncthing
       - name: Verify the complete embedded UI
         if: runner.os == 'Linux'
         shell: bash
@@ -51,6 +52,8 @@ jobs:
             Install-StarlitSync.cmd
             README.md
             README.tr.md
+            docs/LOCAL-GIT.md
+            docs/LOCAL-GIT.tr.md
             docs/screenshots/
             LICENSE
             AUTHORS

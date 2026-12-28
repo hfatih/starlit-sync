@@ -74,6 +74,104 @@ let browser;
         await page.locator('.starlit-toolbar').waitFor();
         await page.locator('starlit-bandwidth button').first().waitFor({ state: 'attached' });
         await check('startup has no JavaScript errors', async () => { assert.deepEqual([...new Set(result.errors)], []); });
+        await check('local Git reviews, approval, selective publish, persistence and revert', async () => {
+            const folders = [];
+            for (const id of ['test-folder', 'release-folder']) {
+                const f = await api('config/defaults/folder');
+                f.id = id;
+                f.label = id === 'test-folder' ? 'Test' : 'Canlı';
+                f.path = path.join(home, id);
+                f.type = id === 'test-folder' ? 'sendreceive' : 'sendonly';
+                fs.mkdirSync(f.path);
+                fs.writeFileSync(path.join(f.path, 'server.cfg'), 'port ' + (id === 'test-folder' ? '3020' : '3010') + '\n');
+                folders.push(f);
+            }
+            fs.writeFileSync(path.join(folders[0].path, 'bekle.lua'), 'local test = true');
+            const url = 'starlit/review', pair = {test: folders[0].id, live: folders[1].id};
+            const out = name => path.join(folders[1].path, name);
+            const modal = page.locator('#localReview');
+            const button = action => modal.locator('[ng-click="git.act(\'' + action + '\')"]');
+            const open = async () => {
+                await page.reload();
+                await page.locator('[data-target="#localReview"]').click();
+                await modal.waitFor({state:'visible'});
+                await modal.locator('#review-test').selectOption({label:'Test'});
+                await modal.locator('#review-live').selectOption({label:'Canlı'});
+                await modal.locator('fieldset:not([disabled])').waitFor();
+            };
+            const publish = async () => {
+                await button('approve').click();
+                assert.equal(await button('publish').isDisabled(), true);
+                await modal.locator('#review-confirm').fill(pair.live);
+                await button('publish').click();
+                await button('rollback').waitFor();
+            };
+            try {
+                await api('config','PUT', {...initial, folders});
+                for (const f of folders) await api('db/scan?folder=' + f.id, 'POST');
+                const anonymous = await fetch(base + '/rest/' + url, {
+                    method: 'POST', headers: {'Content-Type':'application/json'},
+                    body: JSON.stringify({...pair,action:'compare'})
+                });
+                assert.ok([401,403].includes(anonymous.status), 'review endpoint requires authorization');
+                const link = path.join(folders[0].path, 'directory-link');
+                const outside = path.join(home, 'not-shared');
+                fs.mkdirSync(outside);
+                fs.symlinkSync(outside, link, process.platform === 'win32' ? 'junction' : 'dir');
+                try {
+                    await assert.rejects(api(url, 'POST', {...pair, action:'compare', prefix:'directory-link'}), /409/);
+                } finally {
+                    fs.unlinkSync(link);
+                }
+                await open();
+                await modal.locator('.review-tabs button').nth(2).click();
+                await modal.locator('#review-title').fill('Port kontrolü');
+                await modal.locator('.review-form [type=submit]').click();
+                await modal.locator('[ng-model="git.comment"]').fill('Test tamam');
+                await button('comment').click();
+                await modal.locator('.review-history').getByText('Test tamam').waitFor();
+                await modal.locator('.review-tabs button').first().click();
+                await modal.locator('form.review-line [type=submit]').click();
+                const file = modal.locator('.review-file').filter({hasText:'server.cfg'});
+                await file.locator('.review-path').click();
+                await modal.locator('pre .plus').waitFor();
+                assert.match(await modal.locator('pre').textContent(), /-port 3010\s+\+port 3020/);
+                await file.locator('input').check();
+                await modal.locator('#review-title').fill('Port değişikliği');
+                await modal.locator('.review-form select').selectOption({index:1});
+                await page.screenshot({path:path.join(outDir,'local-git.png')});
+                await modal.locator('.review-form [type=submit]').click();
+                await button('approve').waitFor();
+                assert.equal(fs.readFileSync(out('server.cfg'),'utf8'), 'port 3010\n');
+                await open();
+                await modal.locator('.review-tabs button').nth(1).click();
+                await modal.locator('.review-entry').first().click();
+                await publish();
+                assert.equal(fs.readFileSync(out('server.cfg'),'utf8'), 'port 3020\n');
+                assert.equal(fs.existsSync(out('bekle.lua')),false);
+                await api('db/scan?folder=' + pair.live,'POST');
+                await button('rollback').click();
+                await publish();
+                assert.equal(fs.readFileSync(out('server.cfg'),'utf8'), 'port 3010\n');
+                const state = await api(url,'POST',{...pair, action:'list'});
+                assert.equal(state.items[1].issue,1);
+                assert.equal(state.items[2].undo,2);
+                await page.setViewportSize({width:375,height:740});
+                assert.ok(await modal.locator('.modal-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+                await page.screenshot({path:path.join(outDir,'local-git-mobile.png')});
+            } finally {
+                await page.setViewportSize({width:1440,height:1000});
+                if (await modal.isVisible()) {
+                    const problem=await modal.locator('[role=alert]').allTextContents();
+                    if (problem.length) console.log('REVIEW',problem);
+                    await page.screenshot({path:path.join(outDir,'review-last.png')});
+                }
+                await api('config','PUT',initial);
+                await page.reload();
+                await page.locator('.starlit-toolbar').waitFor();
+            }
+        });
+        if (process.env.STARLIT_REVIEW_ONLY) return;
         await check('Starlit theme and live status favicon load', async () => {
             assert.match(await page.title(), /Starlit Sync/);
             assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(16, 13, 19)');
@@ -427,6 +525,8 @@ let browser;
         await check('overview follows the existing transfer-unit preference', async () => {
             const toggle = page.locator('.starlit-local-section button[data-target="#device-this"]');
             await toggle.click();
+            // Bootstrap ignores a second toggle during the opening transition.
+            await page.locator('#device-this.collapse.in').waitFor();
             const units = page.locator('#device-this [ng-click="toggleUnits()"]').first();
             await units.click();
             assert.match(await page.locator('.starlit-transfer-strip').innerText(), /bps/);

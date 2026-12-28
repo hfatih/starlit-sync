@@ -6,6 +6,10 @@ Yumuşak pembe Starlit teması ve daha kolay senkronizasyon ayarları sunan bir 
 
 Temel sürüm [Syncthing v2.2.0](https://github.com/syncthing/syncthing/releases/tag/v2.2.0). Starlit Sync ile standart Syncthing birbirine bağlanabilir.
 
+**v2.2.0-starlit.2 · Yerel Git** ile test klasörünü ayrı bir «Yalnız gönder» klasörüyle karşılaştır. Satır farklarını incele, yalnızca test ettiğin dosyaları seç ve yerel bir inceleme isteği aç. Sorunlar, yorumlar ve Git geçmişi bu bilgisayarda kalır. Onay ve gönderim ayrı adımlardır. Alıcı cihazda standart Syncthing yeterlidir. İnceleme cihazında Git komutunun kurulu olması gerekir.
+
+[Kurulum, kullanım ve geri alma](docs/LOCAL-GIT.tr.md) · [Örnek ekran](docs/screenshots/local-git.png)
+
 **v2.2.0-starlit.1** ayrıca Syncthing'in Türkçe dosya adları, göreli yollar, dahili dosyalar ve Windows dosya sahipliği için yaptığı dört düzeltmeyi içerir. Dosya seçici, eşitlemenin geçici dosyalarını ve dahili kayıtlarını gizler. Dışlamalar kaydedilemezse seçimlerin korunur ve klasör ayarları yeniden denemeni bekler. Saklama süresi belirtilmemiş eski sürümleme ayarlarını da düzenleyebilirsin.
 
 ![Starlit Sync çalışma alanı](docs/screenshots/starlit-sync.png)
@@ -110,7 +114,7 @@ go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
 Linux/macOS:
 
 ```sh
-go run build.go -no-upgrade -version v2.2.0-starlit.1 build syncthing
+go run build.go -no-upgrade -version v2.2.0-starlit.2 build syncthing
 ./starlit-sync serve
 ```
 
@@ -121,12 +125,13 @@ Upstream uyumluluğu için derleme hedefinin adı `syncthing` kalır; çıktı `
 ```sh
 node --test script/starlit-controls.test.cjs script/starlit-files.test.cjs
 go test build.go build_starlit_test.go
+go test ./lib/starlitgit
 go generate ./lib/api/auto
 go test -parallel 1 ./lib/config ./lib/locations ./lib/api ./lib/assets ./lib/build
 go test -parallel 1 -run '^(TestIgnores|TestEmptyIgnores|TestUnicodeLowercaseNormalized|TestIsInternal|TestRelUnrootedCheckedWindows|TestUnrootedCheckedSibling|TestLchown)$' ./lib/model ./lib/fs
 ```
 
-GitHub Actions bu kontrolleri çalıştırır, Linux/Windows paketlerini üretir ve 53 kontrole sahip gömülü arayüz testini Linux üzerinde çalıştırır. On dokuz pencere ve ana form sekmeleri masaüstü/mobil boyutlarında; klavye, görünür pencere düğmeleri, tema değişimi ve giriş akışıyla birlikte sınanır. [Doğrulama notları](docs/VERIFICATION.md), gerçek arayüz testlerini ve resmi Syncthing uygulamasıyla yapılan uyumluluk sınamalarını açıklar.
+GitHub Actions bu kontrolleri çalıştırır, Linux/Windows paketlerini üretir ve 54 kontrole sahip gömülü arayüz testini Linux üzerinde çalıştırır. On dokuz pencere ve ana form sekmeleri masaüstü/mobil boyutlarında; klavye, görünür pencere düğmeleri, tema değişimi ve giriş akışıyla birlikte sınanır. [Doğrulama notları](docs/VERIFICATION.md), gerçek arayüz testlerini ve resmi Syncthing uygulamasıyla yapılan uyumluluk sınamalarını açıklar.
 
 İsteğe bağlı bütünleşme kontrolleri:
 

@@ -1,0 +1,51 @@
+/* Local review workspace. Fall back to the installed theme outside Starlit. */
+#localReview .modal-dialog { width: min(960px, 96vw); }
+#localReview [ng-controller] { display: flex; flex-direction: column; min-height: 0; }
+#localReview .review-preview pre .plus { color: var(--st-success, #236c31); background: rgba(66, 175, 99, .11); }
+#localReview .review-preview pre .minus { color: var(--st-danger, #9a2727); background: rgba(222, 82, 93, .12); }
+#localReview .review-preview pre .hunk { color: var(--st-accent, #227299); }
+#localReview fieldset { min-width: 0; padding: 0; border: 0; }
+#localReview label { min-width: 0; margin-bottom: 0; }
+#localReview .form-control { min-width: 0; margin: 0; }
+#localReview .review-pair { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) auto; align-items: end; gap: 14px; }
+#localReview .review-pair label > span { display: block; margin-bottom: 6px; }
+#localReview .review-pair > span { align-self: end; padding-bottom: 12px; }
+#localReview .review-line, #localReview .review-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0; }
+#localReview .review-line > input { flex: 1 1 180px; }
+#localReview .review-line > strong { flex: 1 1 auto; }
+#localReview .review-tabs { border-bottom: 1px solid var(--st-line, #aaa); gap: 4px; }
+#localReview .review-tabs button { color: inherit; border: none; background: none; padding: 12px 10px; border-bottom: 2px solid transparent; border-radius: 0; }
+#localReview .review-tabs button.active { color: var(--st-accent, #268); border-color: currentColor; box-shadow: none; }
+#localReview .review-tabs code { margin-left: auto; }
+#localReview code, #localReview strong, #localReview .alert { overflow-wrap: anywhere; white-space: normal; }
+#localReview .review-list, #localReview .review-history { max-height: 30vh; overflow-y: auto; margin: 12px 0; }
+#localReview .review-entry, #localReview .review-file { display: flex; align-items: center; text-align: left; width: 100%; padding: 10px; gap: 12px; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--st-line, #aaa); }
+#localReview .review-file.picked, #localReview .review-entry:hover { background: var(--st-raised, rgba(128,128,128,.1)); }
+#localReview .review-path, #localReview .review-entry strong { flex: 1; min-width: 0; }
+#localReview .review-path { border: 0; background: none; padding: 4px; text-align: left; overflow-wrap: anywhere; color: var(--st-accent, inherit); font: 13px/1.5 Consolas, monospace; }
+#localReview .review-path:hover { text-decoration: underline; }
+#localReview .review-state, #localReview .review-kind { color: var(--st-warning, #976205); font-size: 12px; font-weight: 600; }
+#localReview .review-state.approved, #localReview .review-state.published, #localReview .added { color: var(--st-success, #268440); }
+#localReview .review-state.closed, #localReview time, #localReview small { color: var(--st-muted, inherit); }
+#localReview .removed { color: var(--st-danger, #b64448); }
+#localReview .review-preview, #localReview .review-confirm, #localReview .review-notice { padding: 14px; margin: 14px 0; background: var(--st-input, rgba(128,128,128,.1)); border: 1px solid var(--st-line, #aaa); border-radius: 10px; }
+#localReview .review-preview > .review-line { margin-top: 0; }
+#localReview .review-preview pre { white-space: pre; overflow: auto; max-height: 32vh; font: 13px/1.55 Consolas, monospace; }
+#localReview .review-form { display: grid; gap: 10px; margin-top: 14px; }
+#localReview .review-history { padding-left: 14px; border-left: 2px solid var(--st-line, #aaa); }
+#localReview .review-history p { margin: 2px 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#localReview .review-confirm { border-color: var(--st-accent, #976205); }
+#localReview .review-target { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#localReview .review-target > span { color: var(--st-warning, #976205); margin-left: auto; }
+#localReview summary { cursor: pointer; font-size: 12px; }
+#localReview .review-path .fas { margin-right: 4px; color: var(--st-warning, #976205); }
+#localReview .review-confirm .review-line { margin-bottom: 0; }
+@media (max-width: 700px) {
+  .starlit-toolbar-actions { flex-wrap: wrap; }
+  #localReview .review-pair { grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+  #localReview .review-pair label:first-child { grid-column: 1 / -1; }
+  #localReview .review-pair > span, #localReview .review-file small, #localReview .review-entry time { display: none; }
+  #localReview .review-tabs button { font-size: 12px; padding: 10px 6px; }
+  #localReview .review-file, #localReview .review-entry { gap: 5px; padding: 8px 0; }
+  #localReview .review-line > input { flex-basis: 100%; }
+}

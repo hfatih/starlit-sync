@@ -1,0 +1,148 @@
+<modal id="localReview" status="default" icon="fas fa-code-fork" heading="{{'Local Git' | translate}}" large="yes" closeable="yes">
+  <div ng-controller="StarlitReviewController as git">
+    <div class="modal-body">
+      <fieldset ng-disabled="git.busy">
+        <div class="review-pair">
+          <label><span translate>Test folder</span>
+            <select id="review-test" class="form-control" ng-model="git.test" ng-change="git.changePair()" ng-options="f.id as (f.label || f.id) for f in folderList() | filter:git.sources">
+              <option value="" translate>Select folder</option>
+            </select>
+          </label>
+          <span class="fas fa-long-arrow-right" aria-hidden="true"></span>
+          <label><span translate>Release folder · Send Only</span>
+            <select id="review-live" class="form-control" ng-model="git.live" ng-change="git.changePair()" ng-options="f.id as (f.label || f.id) for f in folderList() | filter:git.targets">
+              <option value="" translate>Select folder</option>
+            </select>
+          </label>
+          <button class="btn btn-default" ng-click="git.refresh()" ng-disabled="!git.ready()" title="{{'Refresh' | translate}}" aria-label="{{'Refresh' | translate}}"><span class="fas fa-refresh"></span></button>
+        </div>
+        <p class="help-block" ng-if="!git.ready()" translate>Use a separate send-only folder shared with the live server. Keep the test folder off that server. Git history stays on this device.</p>
+        <div class="review-notice" role="status" ng-if="git.busy"><span class="fas fa-spinner fa-spin"></span> <span translate>Working locally…</span></div>
+        <div class="alert alert-danger" role="alert" ng-if="git.error">{{git.error}}</div>
+        <div class="alert alert-info" role="status" ng-if="git.message">{{git.message | translate}}</div>
+        <div class="alert alert-warning" ng-if="git.board.pending">
+          <p translate>An interrupted release needs recovery. Keep the release folder paused. Type its ID to restore the previous files.</p>
+          <code>{{git.live}}</code>
+          <input class="form-control" aria-label="{{'Release folder ID' | translate}}" ng-model="git.confirm">
+          <button class="btn btn-warning" ng-click="git.act('recover')" ng-disabled="git.confirm !== git.live" translate>Recover release</button>
+        </div>
+
+        <div ng-if="git.ready() && !git.board.pending">
+          <div class="review-tabs">
+            <button class="btn" ng-class="{active: git.tab === 'compare'}" ng-click="git.switchTab('compare')" translate>Changes</button>
+            <button class="btn" ng-class="{active: git.tab === 'reviews'}" ng-click="git.switchTab('reviews')"><span translate>Pull requests</span> <small>{{git.requests.length}}</small></button>
+            <button class="btn" ng-class="{active: git.tab === 'issues'}" ng-click="git.switchTab('issues')"><span translate>Issues</span> <small>{{git.issues.length}}</small></button>
+            <code ng-if="git.board.head" title="{{git.board.head}}">live · {{git.board.head | limitTo:8}}</code>
+          </div>
+          <div ng-if="git.tab === 'compare'">
+            <form class="review-line" ng-submit="git.compare()">
+              <input id="review-prefix" class="form-control" ng-model="git.prefix" placeholder="{{'Subfolder, e.g. resources/cars (optional)' | translate}}" aria-label="{{'Subfolder' | translate}}">
+              <button class="btn btn-primary" type="submit" translate>Compare folders</button>
+            </form>
+            <p class="help-block" ng-if="!git.changes" translate>Compare local file contents. Only selected paths enter Git. Exclusions from either folder are respected.</p>
+            <p class="review-notice" ng-if="git.changes && !git.changes.length" translate>No file differences found.</p>
+            <div class="review-line" ng-if="git.changes.length">
+              <input class="form-control" ng-model="git.search" placeholder="{{'Filter by path' | translate}}" aria-label="{{'Filter by path' | translate}}">
+              <strong>{{git.selected().length}} / {{git.changes.length}} <span translate>selected</span> · {{git.sizeLabel()}}</strong>
+            </div>
+          </div>
+
+          <div ng-if="git.tab !== 'compare' && !git.item">
+            <div class="review-list">
+              <button class="review-entry" ng-repeat="item in (git.tab === 'issues' ? git.issues : git.requests) track by item.id" ng-click="git.show(item)">
+                <span>#{{item.id}}</span><strong>{{item.title}}</strong>
+                <span class="review-state" ng-class="item.state">{{git.states[item.state] | translate}}</span>
+                <time>{{item.history[0].at | date:'dd.MM.yyyy HH:mm'}}</time>
+              </button>
+            </div>
+            <p ng-if="git.tab === 'reviews' && !git.requests.length" class="help-block" translate>Compare folders and select files to open a pull request.</p>
+          </div>
+
+          <div ng-if="git.item">
+            <div class="review-line">
+              <button class="btn btn-default btn-sm" ng-click="git.switchTab(git.tab)" translate>Back</button>
+              <strong>#{{git.item.id}} · {{git.item.title}}</strong>
+              <span class="review-state" ng-class="git.item.state">{{git.states[git.item.state] | translate}}</span>
+              <code title="{{git.item.commit}}" ng-if="git.item.commit">{{git.item.commit | limitTo:8}}</code>
+              <button class="btn btn-link" ng-if="git.item.issue" ng-click="git.show(git.board.items[git.item.issue - 1])"><span translate>Issue</span> #{{git.item.issue}}</button>
+              <button class="btn btn-link" ng-if="git.item.undo" ng-click="git.show(git.board.items[git.item.undo - 1])"><span translate>Reverts</span> #{{git.item.undo}}</button>
+            </div>
+            <p ng-if="git.item.release"><span translate>Release commit</span> <code>{{git.item.release}}</code></p>
+            <div ng-if="git.item.files" class="review-target">
+              <small translate>Release devices</small>
+              <strong>{{git.names(git.item) || ('Local folder only' | translate)}}</strong>
+              <span ng-if="git.configCount"><span class="fas fa-sliders"></span> {{git.configCount}} <span translate>configuration files</span></span>
+            </div>
+          </div>
+
+          <div ng-if="git.item.files || (git.tab === 'compare' && git.changes.length)">
+            <div class="review-list">
+              <div class="review-file" ng-repeat="file in (git.item ? git.item.files : git.changes | filter:git.visible | limitTo:git.limit) track by file.path" ng-class="{picked: git.preview.path === file.path}">
+                <input ng-if="!git.item" type="checkbox" ng-model="git.picks[file.path]" aria-label="{{file.path}}">
+                <span ng-class="{added: !file.before, removed: !file.after}" class="review-kind">{{git.kind(file) | translate}}</span>
+                <button class="review-path" ng-click="git.inspect(file)"><span ng-if="git.configFile(file)" class="fas fa-sliders" aria-hidden="true"></span> {{file.path}}</button>
+                <small>{{file.oldSize | number:0}} → {{file.size | number:0}} B</small>
+              </div>
+            </div>
+            <button class="btn btn-link" ng-if="!git.item && (git.changes | filter:git.visible).length > git.limit" ng-click="git.limit = git.limit + 100" translate>Show more</button>
+            <div class="review-preview" ng-if="git.preview">
+              <div class="review-line">
+                <strong>{{git.preview.path}}</strong>
+                <button class="btn btn-default btn-sm" ng-click="git.preview = null" translate>Close diff</button>
+              </div>
+              <p class="help-block" translate>− Release folder · + Proposed version</p>
+              <pre ng-if="git.diff" tabindex="0" starlit-diff="git.diff"></pre>
+              <p ng-if="!git.diff" translate>Empty, binary or larger than 512 KiB. Compare SHA-256 below.</p>
+              <details ng-attr-open="{{git.diff ? undefined : ''}}"><summary>SHA-256</summary>
+                <code>− {{git.preview.before || '∅'}}</code><br><code>+ {{git.preview.after || '∅'}}</code>
+              </details>
+            </div>
+          </div>
+
+          <form class="review-form" ng-if="!git.item && (git.tab === 'issues' || (git.tab === 'compare' && git.selected().length))" ng-submit="git.create(git.tab === 'issues')">
+            <input id="review-title" required maxlength="120" class="form-control" ng-model="git.form.title" placeholder="{{'Title' | translate}}" aria-label="{{'Title' | translate}}">
+            <textarea class="form-control" maxlength="2000" rows="2" ng-model="git.form.note" placeholder="{{'Notes and test results' | translate}}" aria-label="{{'Notes and test results' | translate}}"></textarea>
+            <select class="form-control" ng-if="git.tab === 'compare' && git.issues.length" ng-model="git.form.issue" ng-options="i.id as ('#' + i.id + ' ' + i.title) for i in git.issues" aria-label="{{'Linked issue' | translate}}">
+              <option value="" translate>Link an issue (optional)</option>
+            </select>
+            <div ng-if="git.tab === 'compare'">
+              <p class="help-block" translate>Selected file contents, including any secrets, remain in local Git history. Limit of 256 files and 64 MiB including both versions.</p>
+              <button class="btn btn-primary" type="submit" ng-disabled="git.selected().length > 256 || git.selectionSize() > 67108864" translate>Open pull request</button>
+            </div>
+            <button ng-if="git.tab === 'issues'" type="submit" class="btn btn-primary" translate>Open issue</button>
+          </form>
+
+          <div ng-if="git.item">
+            <div class="review-history">
+              <div ng-repeat="event in git.item.history track by $index">
+                <time>{{event.at | date:'dd.MM.yyyy HH:mm'}}</time> · <strong>{{git.labels[event.action] | translate}}</strong>
+                <p ng-if="event.text" ng-bind="event.text"></p>
+              </div>
+            </div>
+            <div class="review-line">
+              <input class="form-control" ng-model="git.comment" maxlength="2000" placeholder="{{'Comment' | translate}}" aria-label="{{'Comment' | translate}}">
+              <button class="btn btn-default" ng-disabled="!git.comment" ng-click="git.act('comment')" translate>Add comment</button>
+            </div>
+            <div class="review-line">
+              <button class="btn btn-default" ng-if="git.item.state === 'open' || git.item.state === 'approved'" ng-click="git.act('close')" translate>Close record</button>
+              <button class="btn btn-default" ng-if="git.item.state === 'closed'" ng-click="git.act('reopen')" translate>Reopen</button>
+              <button class="btn btn-primary" ng-if="git.item.files && git.item.state === 'open'" ng-click="git.act('approve')" translate>Tested · Approve</button>
+              <button class="btn btn-default" ng-if="git.item.state === 'approved'" ng-click="git.act('hold')" translate>Withdraw approval</button>
+              <button class="btn btn-default" ng-if="git.item.state === 'published'" ng-click="git.act('rollback')" translate>Open revert request</button>
+            </div>
+            <div class="review-confirm" ng-if="git.item.state === 'approved'">
+              <p translate>Only these files will change. Syncthing will resume after verification. Type the release folder ID to continue.</p>
+              <label ng-if="git.needsDelete"><input type="checkbox" ng-model="git.deletes"> <span translate>Confirm the listed deletions</span></label>
+              <div class="review-line">
+                <code>{{git.live}}</code>
+                <input id="review-confirm" class="form-control" autocomplete="off" ng-model="git.confirm" aria-label="{{'Release folder ID' | translate}}">
+                <button class="btn btn-primary" ng-disabled="git.live !== git.confirm || (git.needsDelete && !git.deletes)" ng-click="git.act('publish')" translate>Publish selected files</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </fieldset>
+    </div>
+    <div class="modal-footer"><button class="btn btn-default" data-dismiss="modal" ng-disabled="git.busy" translate>Close</button></div>
+  </div>
+</modal>

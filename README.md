@@ -6,6 +6,10 @@ A [Syncthing](https://github.com/syncthing/syncthing) fork with the soft pink St
 
 Based on [Syncthing v2.2.0](https://github.com/syncthing/syncthing/releases/tag/v2.2.0). Starlit Sync and standard Syncthing can connect to each other.
 
+**v2.2.0-starlit.2 · Local Git** compares a test folder with a separate send-only release folder. Inspect line diffs, select tested files, link issues, approve a local pull request and publish or revert it later. Review history stays on this computer. The review machine needs Git on PATH. The receiver only needs Syncthing.
+
+[Setup, workflow and recovery](docs/LOCAL-GIT.md) · [Example screen](docs/screenshots/local-git.png)
+
 **v2.2.0-starlit.1** includes four subsequent upstream fixes for Turkish filenames, relative paths, internal files and Windows ownership. The file picker skips sync metadata and temporary files. If saving exclusions fails, the editor keeps your selection and waits for a retry before saving the folder settings. Older versioning settings can be edited even when the retention period is missing.
 
 ![Starlit Sync workspace](docs/screenshots/starlit-sync.png)
@@ -110,7 +114,7 @@ go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
 On Linux/macOS:
 
 ```sh
-go run build.go -no-upgrade -version v2.2.0-starlit.1 build syncthing
+go run build.go -no-upgrade -version v2.2.0-starlit.2 build syncthing
 ./starlit-sync serve
 ```
 
@@ -121,12 +125,13 @@ The upstream build target remains named `syncthing`; the output is `starlit-sync
 ```sh
 node --test script/starlit-controls.test.cjs script/starlit-files.test.cjs
 go test build.go build_starlit_test.go
+go test ./lib/starlitgit
 go generate ./lib/api/auto
 go test -parallel 1 ./lib/config ./lib/locations ./lib/api ./lib/assets ./lib/build
 go test -parallel 1 -run '^(TestIgnores|TestEmptyIgnores|TestUnicodeLowercaseNormalized|TestIsInternal|TestRelUnrootedCheckedWindows|TestUnrootedCheckedSibling|TestLchown)$' ./lib/model ./lib/fs
 ```
 
-GitHub Actions runs these checks, builds Linux/Windows artifacts, and runs the complete 53-check embedded UI suite on Linux. Nineteen dialogs and all main form tabs are checked across desktop/mobile sizes, including keyboard operation, persistent dialog actions, theme changes and authentication. [Verification notes](docs/VERIFICATION.md) describe real headless-browser tests and interoperability checks against the official Syncthing executable.
+GitHub Actions runs these checks, builds Linux/Windows artifacts, and runs the complete 54-check embedded UI suite on Linux. Nineteen dialogs and all main form tabs are checked across desktop/mobile sizes, including keyboard operation, persistent dialog actions, theme changes and authentication. [Verification notes](docs/VERIFICATION.md) describe real headless-browser tests and interoperability checks against the official Syncthing executable.
 
 Optional integration scripts:
 

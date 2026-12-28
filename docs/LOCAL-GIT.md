@@ -1,0 +1,39 @@
+# Local Git reviews in Starlit Sync
+
+[Türkçe kullanım](LOCAL-GIT.tr.md)
+
+## Set up two independent shares
+
+Install Git on the review machine and ensure `git --version` works on the PATH used by Starlit. No account or Git remote is needed. The receiving machine can run standard Syncthing.
+
+- Share the test folder with the test server. Keep the live server off that share.
+- Start the release folder with a verified copy of the current live files. Use a separate **Send Only** share on the review machine and **Receive Only** on the intended live device. Test in a disposable directory before using a production path. Keep an independent backup. Avoid overriding the remote state with an empty directory.
+- Keep the two folder roots and Starlit's data directory separate. Protect access to the Starlit GUI and API. Direct writes to the release folder still sync normally and bypass the review workflow.
+
+## Review and publish
+
+1. Choose **Local Git**, select the folders and compare. Optionally scope the scan to a subfolder. Click a path to inspect a unified diff. Minus lines are the current release copy. Plus lines are proposed. Selection operates on whole files.
+2. Open an issue if needed. Select just the files that passed testing. Add a title, test notes and an optional issue link. Open a pull request. Only selected file versions enter the local Git repository, including any secrets in those files.
+3. Leave the request open, comment, close, reopen or approve it. Reselect the same folder pair to revisit reviews. Approval is a manual test attestation by someone with GUI access. The workflow does not implement separate reviewer accounts or verify that a game server ran the files.
+4. Verify the devices, confirm deletions separately and type the destination folder ID to publish. Starlit rechecks both copies, pauses the release share, writes and verifies each change, then resumes Syncthing. A different recipient set or changed file blocks publication.
+5. A published request confirms a **local** update. Check the connected devices for delivery. Syncthing sends files individually. The workflow does not restart a service or switch an entire remote directory atomically.
+6. To undo a published request, open a revert request and review it the same way. The previous contents come from Git. Local test files stay untouched. A newer change to an affected release file blocks the revert.
+
+An interrupted write leaves a recovery journal. Keep the release share paused, open the same pair and refresh to restore the previous contents. A conflicting outside edit is never intentionally overwritten. Resolve conflicts before resuming. A crash before the first write or after verification can also leave the folder paused with no pending writes. Inspect the folder before resuming manually.
+
+## Storage and limits
+
+Starlit creates a bare Git repository and an adjacent `reviews.json` per ordered pair of folder IDs and canonical paths under `starlit-reviews` in the local data directory. Keep both files and the full repository private and outside synchronized directories. The archive covers reviewed files only. Review branches capture before and after content, and the `live` branch records completed releases. Server state is compared against the local send-only copy. Changes made only on the receiver are outside this comparison.
+
+Both trees together are limited to 200,000 entries and 16 GiB of file reads per comparison. Each review accepts up to 256 paths and 64 MiB across both versions. Diffs cover UTF-8 text up to 512 KiB per side. Other files show byte counts and SHA-256. Renames are a deletion and an addition. The comparison skips Git metadata, Syncthing internal and temporary files, and paths excluded on either side, including excluded parent directories. Directory links and special files are unsupported. Empty directories, permission-only edits, ownership, ACLs and extended attributes are outside the content history.
+
+## Design references
+
+| Reference | Local application |
+| --- | --- |
+| [Gitea pull requests](https://docs.gitea.com/usage/pull-request) | A proposal has its own diff, comments, issue link and approval. Starlit stores these on the review device. |
+| [GitLab deployment safety](https://docs.gitlab.com/ci/environments/deployment_safety/) | Prevent concurrent releases and reject outdated file contents before writing. |
+| [Argo CD selective sync](https://argo-cd.readthedocs.io/en/stable/user-guide/selective_sync/) | Apply an explicit subset. Here a file is the unit of selection. |
+| [Syncthing folder types](https://docs.syncthing.net/users/foldertypes.html) and [ignore rules](https://docs.syncthing.net/users/ignoring.html) | Separate test and release shares. Keep the release share send-only and respect exclusions from both sides. |
+| [Syncthing versioning](https://docs.syncthing.net/users/versioning.html) | Optionally retain files replaced by remote changes on the receiver. The Git history on the sender provides the content for a reviewed revert. |
+| [Git reference updates](https://git-scm.com/docs/git-update-ref) and [diff](https://git-scm.com/docs/git-diff) | Check the expected previous release ref and render a local unified diff without external diff tools. |

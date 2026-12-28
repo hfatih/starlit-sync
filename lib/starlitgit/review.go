@@ -1,0 +1,413 @@
+// Copyright (C) 2026 The Starlit Sync Authors. MPL-2.0.
+package starlitgit
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/syncthing/syncthing/lib/config"
+	"github.com/syncthing/syncthing/lib/fs"
+	"github.com/syncthing/syncthing/lib/osutil"
+)
+
+type Request struct {
+	Action  string   `json:"action"`
+	Test    string   `json:"test"`
+	Live    string   `json:"live"`
+	Prefix  string   `json:"prefix"`
+	ID      int      `json:"id"`
+	Title   string   `json:"title"`
+	Note    string   `json:"note"`
+	Issue   int      `json:"issue"`
+	Files   []Change `json:"files"`
+	Path    string   `json:"path"`
+	Confirm string   `json:"confirm"`
+	Deletes bool     `json:"deletes"`
+}
+
+type Event struct {
+	At     time.Time `json:"at"`
+	Action string    `json:"action"`
+	Text   string    `json:"text,omitempty"`
+}
+
+type Review struct {
+	ID         int      `json:"id"`
+	Title      string   `json:"title"`
+	State      string   `json:"state"`
+	Issue      int      `json:"issue,omitempty"`
+	Undo       int      `json:"undo,omitempty"`
+	Files      []Change `json:"files,omitempty"`
+	Commit     string   `json:"commit,omitempty"`
+	Release    string   `json:"release,omitempty"`
+	Recipients []string `json:"recipients,omitempty"`
+	History    []Event  `json:"history"`
+}
+
+func (p *Review) record(action, note string) {
+	p.History = append(p.History, Event{time.Now().UTC(), action, note})
+}
+
+type Journal struct {
+	Next  string        `json:"next"`
+	ID    int           `json:"id"`
+	Modes []os.FileMode `json:"modes"`
+}
+
+type Board struct {
+	Items   []*Review `json:"items"`
+	Head    string    `json:"head,omitempty"`
+	Pending *Journal  `json:"pending,omitempty"`
+}
+
+type Reply struct {
+	*Board
+	Files   []Change `json:"files,omitempty"`
+	Diff    string   `json:"diff,omitempty"`
+	Warning string   `json:"warning,omitempty"`
+}
+
+type Service struct {
+	mu     sync.Mutex
+	Data   string
+	Config config.Wrapper
+	Ready  func(string) error
+}
+
+func recipients(f config.FolderConfiguration) []string {
+	var ids []string
+	for _, id := range f.DeviceIDs() {
+		ids = append(ids, id.String())
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+type project struct {
+	repo           repository
+	file           string
+	cfg            config.Wrapper
+	from, to       config.FolderConfiguration
+	source, target string
+	*Board
+}
+
+func realPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
+}
+
+func overlaps(a, b string) bool {
+	sep := string(filepath.Separator)
+	a = fs.UnicodeLowercaseNormalized(filepath.Clean(a) + sep)
+	b = fs.UnicodeLowercaseNormalized(filepath.Clean(b) + sep)
+	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+}
+
+func (s *Service) project(q Request) (*project, error) {
+	folders := s.Config.Folders()
+	from, ok := folders[q.Test]
+	to, ok2 := folders[q.Live]
+	if !ok || !ok2 || q.Test == q.Live || from.FilesystemType != config.FilesystemTypeBasic || to.FilesystemType != config.FilesystemTypeBasic || from.Type == config.FolderTypeReceiveEncrypted || to.Type != config.FolderTypeSendOnly {
+		return nil, errors.New("Select a test folder and a separate send-only release folder")
+	}
+	a, err := realPath(from.Filesystem().URI())
+	if err != nil {
+		return nil, err
+	}
+	b, err := realPath(to.Filesystem().URI())
+	if err != nil {
+		return nil, err
+	}
+	data, err := realPath(s.Data)
+	if err != nil {
+		return nil, err
+	}
+	if overlaps(a, b) {
+		return nil, errors.New("Test and release folders must not overlap")
+	}
+	key := sum([]byte(strings.Join([]string{q.Test, a, q.Live, b}, "\x00")))
+	home := filepath.Join(data, "starlit-reviews")
+	if info, e := os.Lstat(home); e == nil && !info.IsDir() {
+		return nil, errors.New("Invalid Git storage directory")
+	}
+	for id, f := range folders {
+		if f.FilesystemType != config.FilesystemTypeBasic {
+			continue
+		}
+		root := f.Filesystem().URI()
+		if resolved, e := realPath(root); e == nil {
+			root = resolved
+		}
+		if overlaps(root, home) || (id != q.Live && overlaps(root, b)) {
+			return nil, errors.New("Release and Git storage must be separate from all other sync folders")
+		}
+	}
+	binary, err := exec.LookPath("git")
+	if err != nil {
+		return nil, errors.New("Git is required on this device. Install Git and restart Starlit Sync.")
+	}
+	dir := filepath.Join(home, key[:32])
+	p := &project{repo: repository{filepath.Join(dir, "archive.git"), binary}, file: filepath.Join(dir, "reviews.json"), cfg: s.Config, from: from, to: to, source: a, target: b, Board: &Board{Items: []*Review{}}}
+	for _, name := range []string{dir, p.repo.dir} {
+		if info, e := os.Lstat(name); e == nil && !info.IsDir() {
+			return nil, errors.New("Invalid local archive")
+		}
+	}
+	raw, err := os.ReadFile(p.file)
+	if err == nil {
+		err = json.Unmarshal(raw, p.Board)
+	} else if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	return p, err
+}
+
+func (p *project) save() error {
+	payload, err := json.Marshal(p.Board)
+	if err != nil {
+		return err
+	}
+	f, err := osutil.CreateAtomic(p.file)
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(payload); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func (p *project) get(id int) *Review {
+	if id < 1 || id > len(p.Items) {
+		return nil
+	}
+	return p.Items[id-1]
+}
+
+func (p *project) open() (pair, error) {
+	a, err := openFolder(p.from, p.source)
+	if err != nil {
+		return pair{}, err
+	}
+	b, err := openFolder(p.to, p.target)
+	if err != nil {
+		a.root.Close()
+		return pair{}, err
+	}
+	return pair{a, b}, nil
+}
+
+func (v pair) close() { v.test.root.Close(); v.live.root.Close() }
+
+func (s *Service) Run(ctx context.Context, q Request) (Reply, error) {
+	if !s.mu.TryLock() {
+		return Reply{}, errors.New("Another review operation is running. Retry shortly.")
+	}
+	defer s.mu.Unlock()
+	q.Title = strings.TrimSpace(q.Title)
+	q.Note = strings.TrimSpace(q.Note)
+	if len(q.Title) > 240 || len(q.Note) > 4000 {
+		return Reply{}, errors.New("Title or comment too long")
+	}
+	p, err := s.project(q)
+	if err != nil {
+		return Reply{}, err
+	}
+	res := Reply{Board: p.Board}
+	if q.Action == "list" {
+		return res, nil
+	}
+	if p.Pending != nil && q.Action != "recover" {
+		return res, errors.New("Recover the interrupted release first")
+	}
+	if err = p.repo.init(ctx); err != nil {
+		return res, err
+	}
+	if q.Action == "recover" {
+		if p.Pending == nil || q.ID != p.Pending.ID || q.Confirm != q.Live {
+			return res, errors.New("Confirm the interrupted release folder")
+		}
+		return res, p.recover(ctx)
+	}
+	item := p.get(q.ID)
+	switch q.Action {
+	case "issue", "create", "rollback":
+		err = p.create(ctx, q, item)
+	case "comment", "close", "reopen", "approve", "hold":
+		err = p.transition(item, q)
+	case "compare", "preview":
+		if item != nil && q.Action == "preview" {
+			res.Diff, err = p.preview(ctx, item, q.Path)
+			break
+		}
+		if q.ID != 0 {
+			return res, errors.New("Unknown review")
+		}
+		v, e := p.open()
+		if e != nil {
+			return res, e
+		}
+		defer v.close()
+		if q.Action == "compare" {
+			res.Files, err = v.compare(ctx, q.Prefix)
+		} else {
+			if len(q.Files) != 1 {
+				return res, errors.New("Select one file")
+			}
+			blobs, e := v.selectFiles(q.Files)
+			if e != nil {
+				return res, e
+			}
+			res.Diff, err = p.repo.diff(ctx, blobs[0])
+		}
+	case "publish":
+		if item == nil || item.State != "approved" || q.Confirm != p.to.ID || p.from.Paused || p.to.Paused {
+			return res, errors.New("Confirm an approved review with both folders running")
+		}
+		if !slices.Equal(item.Recipients, recipients(p.to)) {
+			return res, errors.New("Release devices changed. Open a new review.")
+		}
+		for _, file := range item.Files {
+			if file.After == "" && !q.Deletes {
+				return res, errors.New("Confirm deletions explicitly")
+			}
+		}
+		if s.Ready != nil {
+			for _, id := range []string{q.Test, q.Live} {
+				if err = s.Ready(id); err != nil {
+					return res, err
+				}
+			}
+		}
+		res.Warning, err = p.publish(ctx, item)
+	default:
+		err = errors.New("Unknown review action")
+	}
+	return res, err
+}
+
+func (p *project) transition(item *Review, q Request) error {
+	if item == nil {
+		return errors.New("Unknown review or issue")
+	}
+	switch {
+	case q.Action == "comment" && q.Note != "":
+	case q.Action == "close" && (item.State == "open" || item.State == "approved"):
+		item.State = "closed"
+	case q.Action == "reopen" && item.State == "closed":
+		item.State = "open"
+	case q.Action == "hold" && item.State == "approved":
+		item.State = "open"
+	case q.Action == "approve" && item.State == "open" && len(item.Files) > 0:
+		item.State = "approved"
+	default:
+		return errors.New("Invalid review transition")
+	}
+	item.record(q.Action, q.Note)
+	return p.save()
+}
+
+func (p *project) create(ctx context.Context, q Request, original *Review) error {
+	if q.Issue != 0 {
+		issue := p.get(q.Issue)
+		if issue == nil || len(issue.Files) != 0 {
+			return errors.New("Unknown issue")
+		}
+	}
+	item := &Review{ID: len(p.Items) + 1, Title: q.Title, State: "open", Issue: q.Issue}
+	if q.Action == "rollback" {
+		if original == nil || original.State != "published" {
+			return errors.New("Only published reviews can be reverted")
+		}
+		item.Undo = original.ID
+		item.Title = fmt.Sprintf("Revert #%d · %s", original.ID, original.Title)
+	}
+	if item.Title == "" {
+		return errors.New("Enter a title")
+	}
+	if q.Action != "issue" {
+		item.Recipients = recipients(p.to)
+		v, err := p.open()
+		if err != nil {
+			return err
+		}
+		defer v.close()
+		var data []contents
+		if item.Undo == 0 {
+			item.Files = q.Files
+			data, err = v.selectFiles(item.Files)
+		} else {
+			for _, c := range original.Files {
+				item.Files = append(item.Files, Change{c.Path, c.After, c.Before, c.Size, c.OldSize})
+			}
+			data, err = p.blobs(ctx, original)
+			if err == nil {
+				for i, c := range item.Files {
+					_, actual, _, e := v.live.read(c.Path, maxBatch, false)
+					if e != nil || actual != c.Before || !v.allowed(c.Path) {
+						return stale(c.Path)
+					}
+					data[i] = contents{data[i].after, data[i].before}
+				}
+			}
+		}
+		if err != nil {
+			return err
+		}
+		item.Commit, err = p.repo.snapshot(ctx, item, data, "", false)
+		if err != nil {
+			return err
+		}
+	}
+	item.record(q.Action, q.Note)
+	p.Items = append(p.Items, item)
+	return p.save()
+}
+
+func (p *project) preview(ctx context.Context, item *Review, path string) (string, error) {
+	for _, c := range item.Files {
+		if c.Path == path {
+			data, err := p.blob(ctx, item, c)
+			if err != nil {
+				return "", err
+			}
+			return p.repo.diff(ctx, data)
+		}
+	}
+	return "", errors.New("File not in review")
+}
+
+func (p *project) blob(ctx context.Context, item *Review, c Change) (contents, error) {
+	b, err := p.repo.read(ctx, item.Commit+"^", c.Path, c.Before)
+	if err != nil {
+		return contents{}, err
+	}
+	a, err := p.repo.read(ctx, item.Commit, c.Path, c.After)
+	return contents{b, a}, err
+}
+
+func (p *project) blobs(ctx context.Context, item *Review) ([]contents, error) {
+	data := make([]contents, len(item.Files))
+	for i, c := range item.Files {
+		b, err := p.blob(ctx, item, c)
+		if err != nil {
+			return nil, err
+		}
+		data[i] = b
+	}
+	return data, nil
+}

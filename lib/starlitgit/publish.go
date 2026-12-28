@@ -1,0 +1,239 @@
+// Copyright (C) 2026 The Starlit Sync Authors. MPL-2.0.
+package starlitgit
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/syncthing/syncthing/lib/config"
+)
+
+// Keep the destination paused while either the batch or its recovery is
+// writing, including when another GUI or REST client modifies the config.
+type releaseGuard struct{}
+
+func (*releaseGuard) String() string                                     { return "local Git release" }
+func (*releaseGuard) CommitConfiguration(_, _ config.Configuration) bool { return true }
+func (*releaseGuard) VerifyConfiguration(from, to config.Configuration) error {
+	if !reflect.DeepEqual(from.Folders, to.Folders) {
+		return errors.New("Release in progress. Retry the folder edit shortly.")
+	}
+	return nil
+}
+
+func (p *project) guarded(fn func() error) error {
+	guard := new(releaseGuard)
+	cfg := p.cfg.Subscribe(guard)
+	defer p.cfg.Unsubscribe(guard)
+	f, _, ok := cfg.Folder(p.to.ID)
+	source, _, exists := cfg.Folder(p.from.ID)
+	if !ok || !exists || source.Path != p.from.Path || !f.Paused || f.Path != p.to.Path || f.Type != config.FolderTypeSendOnly || !slices.Equal(recipients(f), recipients(p.to)) {
+		return errors.New("Release folder configuration changed")
+	}
+	return fn()
+}
+
+// Stop Syncthing's watcher, scanner and sender before modifying a batch.
+// Wait for the model subscriber, then persist the pause for crash recovery.
+func (p *project) pause(want bool) error {
+	changed := false
+	waiter, err := p.cfg.Modify(func(cfg *config.Configuration) {
+		f, i, ok := cfg.Folder(p.to.ID)
+		if !ok || f.Path != p.to.Path || f.Type != config.FolderTypeSendOnly || f.Paused == want || !slices.Equal(recipients(f), recipients(p.to)) {
+			return
+		}
+		cfg.Folders[i].Paused = want
+		changed = true
+	})
+	if err != nil {
+		return err
+	}
+	if !changed {
+		return errors.New("Release folder configuration changed")
+	}
+	waiter.Wait()
+	return p.cfg.Save()
+}
+
+func (p *project) check(item *Review, v pair) ([]os.FileMode, error) {
+	modes := make([]os.FileMode, len(item.Files))
+	for i, c := range item.Files {
+		if !v.allowed(c.Path) {
+			return nil, stale(c.Path)
+		}
+		if item.Undo == 0 {
+			_, digest, _, err := v.test.read(c.Path, maxBatch, false)
+			if err != nil || digest != c.After {
+				return nil, stale(c.Path)
+			}
+		}
+		_, digest, _, err := v.live.read(c.Path, maxBatch, false)
+		if err != nil || digest != c.Before {
+			return nil, stale(c.Path)
+		}
+		info, err := v.live.stat(c.Path)
+		if err != nil {
+			return nil, err
+		}
+		modes[i] = 0644
+		if info != nil {
+			modes[i] = info.Mode().Perm()
+		}
+	}
+	return modes, nil
+}
+
+func (p *project) publish(ctx context.Context, item *Review) (string, error) {
+	v, err := p.open()
+	if err != nil {
+		return "", err
+	}
+	_, err = p.check(item, v)
+	v.close()
+	if err != nil {
+		return "", err
+	}
+	data, err := p.blobs(ctx, item)
+	if err != nil {
+		return "", err
+	}
+	next, err := p.repo.snapshot(ctx, item, data, p.Head, true)
+	if err != nil {
+		return "", err
+	}
+	if err = p.pause(true); err != nil {
+		return "", err
+	}
+	// Never resume automatically if there is an unresolved partial write.
+	if err = p.guarded(func() error { return p.apply(ctx, item, data, next) }); err != nil {
+		if p.Pending != nil {
+			if e := p.recover(context.WithoutCancel(ctx)); e != nil {
+				return "", fmt.Errorf("Release interrupted. Keep the folder paused until recovery: %w", e)
+			}
+		} else if e := p.pause(false); e != nil {
+			return "", e
+		}
+		return "", err
+	}
+	if err = p.pause(false); err != nil {
+		return "Files saved. Check the release folder and resume sync manually.", nil
+	}
+	return "", nil
+}
+
+func (p *project) apply(ctx context.Context, item *Review, data []contents, next string) error {
+	v, err := p.open()
+	if err != nil {
+		return err
+	}
+	defer v.close()
+	modes, err := p.check(item, v)
+	if err != nil {
+		return err
+	}
+	p.Pending = &Journal{ID: item.ID, Modes: modes, Next: next}
+	if err = p.save(); err != nil {
+		p.Pending = nil
+		return err
+	}
+	for i, c := range item.Files {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		if err = v.live.replace(c.Path, c.Before, c.After, data[i].after, modes[i]); err != nil {
+			return err
+		}
+	}
+	for _, c := range item.Files {
+		_, actual, _, e := v.live.read(c.Path, maxBatch, false)
+		if e != nil || actual != c.After {
+			return stale(c.Path)
+		}
+	}
+	prev := p.Head
+	if prev == "" {
+		prev = strings.Repeat("0", len(next))
+	}
+	if _, err = p.repo.run(ctx, nil, "update-ref", "refs/heads/live", next, prev); err != nil {
+		return err
+	}
+	pending := p.Pending
+	oldHead := p.Head
+	p.Head = next
+	p.Pending = nil
+	item.Release = next
+	item.State = "published"
+	item.record("publish", "")
+	if err = p.save(); err != nil {
+		p.Pending = pending
+		p.Head = oldHead
+		item.Release = ""
+		item.State = "approved"
+		item.History = item.History[:len(item.History)-1]
+		return err
+	}
+	return nil
+}
+
+// Restore only known before/after states. Never overwrite a third-party edit.
+func (p *project) recover(ctx context.Context) error {
+	if err := p.guarded(func() error { return p.restore(ctx) }); err != nil {
+		return err
+	}
+	return p.pause(false)
+}
+
+func (p *project) restore(ctx context.Context) error {
+	item := p.get(p.Pending.ID)
+	if item == nil || len(p.Pending.Modes) != len(item.Files) {
+		return errors.New("Incomplete recovery journal")
+	}
+	v, err := p.open()
+	if err != nil {
+		return err
+	}
+	defer v.close()
+	data, err := p.blobs(ctx, item)
+	if err != nil {
+		return err
+	}
+	for i, c := range item.Files {
+		if !v.allowed(c.Path) {
+			return stale(c.Path)
+		}
+		_, actual, _, e := v.live.read(c.Path, maxBatch, false)
+		if e != nil {
+			return e
+		}
+		if actual == c.Before {
+			continue
+		}
+		if err = v.live.replace(c.Path, c.After, c.Before, data[i].before, p.Pending.Modes[i]); err != nil {
+			return err
+		}
+	}
+	// A crash may have advanced the branch before the board was saved.
+	current, err := p.repo.run(ctx, nil, "for-each-ref", "--format=%(objectname)", "refs/heads/live")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(current)) == p.Pending.Next {
+		if p.Head == "" {
+			_, err = p.repo.run(ctx, nil, "update-ref", "-d", "refs/heads/live", p.Pending.Next)
+		} else {
+			_, err = p.repo.run(ctx, nil, "update-ref", "refs/heads/live", p.Head, p.Pending.Next)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	p.Pending = nil
+	item.State = "open"
+	item.record("recover", "")
+	return p.save()
+}

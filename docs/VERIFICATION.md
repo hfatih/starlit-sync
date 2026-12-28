@@ -1,10 +1,21 @@
-# Verification · 2026-12-28
+# Verification · 2026-12-29
+
+**v2.2.0-starlit.2** was built on Windows amd64 with Go 1.27.5 and `noupgrade`. The local review tests used Git 2.56.1.windows.2 and disposable Syncthing homes. No external Git host or production folder participated.
+
+- All 54 [embedded browser checks](ui-report.json) passed without JavaScript errors. The new flow opened an issue, linked a PR, compared a one-line config change, reloaded the board, published just the selected file and reviewed a revert. The API rejected an unauthenticated request and a Windows directory junction. The mobile layout was checked at 375 px.
+- All seven [peer checks](peer-report.json) passed with official Syncthing v2.2.0 over loopback. On the receive-only peer, `server.cfg` changed from port 3010 to 3020. The unselected Lua file stayed on the test side. A reviewed revert restored 3010 on the receiver and left the test folder at 3020. Both [coexistence checks](coexist-report.json) passed.
+- The seven top-level Git tests passed, including Git object verification, no configured remotes, stale inputs, changed recipients, explicit deletion confirmation, binary and empty files, interrupted writes, recovery conflicts, issue history and a concurrent resume attempt. Windows denied the privilege needed for the optional directory symlink subtest. The separate junction test ran successfully.
+- All 12 Node tests, the build-resource test, config, locations, API, assets, build and ignore packages passed. `go vet ./lib/starlitgit ./lib/api` passed. A disposable install with `-NoShortcut` preserved the executable, guides and screenshot hashes.
+
+The tested flow verifies local publication and eventual file transfer. It does not establish atomic activation on a remote server, WAN performance, or game server behavior. See [local review limits](LOCAL-GIT.md).
+
+## Previous verification · 2026-12-28
 
 **v2.2.0-starlit.1** was built locally on Windows amd64 from `d1a75dd0` with Go 1.27.5 and `noupgrade`. This build merges [Syncthing v2.2.0](https://github.com/syncthing/syncthing/releases/tag/v2.2.0) and four upstream fixes for [dotted İ](https://github.com/syncthing/syncthing/commit/1b69230710f543435f5273eca6d05992b63a444a), [Windows ownership](https://github.com/syncthing/syncthing/commit/3118f565a6d529798a930e9aff9600bf139d172c), [internal paths](https://github.com/syncthing/syncthing/commit/7d3ae876bfa86248137a36a46eb75769a61ab91d) and [relative paths](https://github.com/syncthing/syncthing/commit/8b76c4faef178014f4898e484f8e100262715e04).
 
 - All 12 Node tests and the Go build-resource test passed. The config, locations, API, assets, build, ignore, filesystem, model, versioner, protocol, discovery, SQLite and Syncthing command packages passed. Windows initially reported intermittent temporary directory cleanup failures. The full filesystem suite passed in a separate temporary directory. The model suite passed after adding a bounded retry for Windows directory removal in the SQLite test helper.
-- All 53 [embedded UI checks](ui-report.json) passed with zero JavaScript errors. The editor retains selections on failure, retries the settings write without resubmitting saved exclusions, handles older versioning settings and keeps a new folder paused when given an invalid ignore rule. The model tests also check that invalid edits preserve existing rules.
-- All five [peer checks](peer-report.json) passed against the official Syncthing v2.2.0 Windows executable. The official archive SHA-256 was `b1d231de3656f3f0160f0cac88c6652da8e568827971a7b418b2c07de3184315`. Both [coexistence checks](coexist-report.json) passed with independent profiles, identities and listeners.
+- All 53 embedded UI checks passed with zero JavaScript errors. The editor retains selections on failure, retries the settings write without resubmitting saved exclusions, handles older versioning settings and keeps a new folder paused when given an invalid ignore rule. The model tests also check that invalid edits preserve existing rules.
+- All five peer checks passed against the official Syncthing v2.2.0 Windows executable. The official archive SHA-256 was `b1d231de3656f3f0160f0cac88c6652da8e568827971a7b418b2c07de3184315`. Both [coexistence checks](coexist-report.json) passed with independent profiles, identities and listeners.
 - The executable and its Windows product metadata report the intended version. A test install under temporary LOCALAPPDATA with `-NoShortcut` preserved the executable SHA-256.
 
 These checks used disposable profiles on loopback. Production folders, WAN operation, Linux and macOS were outside this local verification.

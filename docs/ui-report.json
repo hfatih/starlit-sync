@@ -5,6 +5,10 @@
       "passed": true
     },
     {
+      "name": "local Git reviews, approval, selective publish, persistence and revert",
+      "passed": true
+    },
+    {
       "name": "Starlit theme and live status favicon load",
       "passed": true
     },

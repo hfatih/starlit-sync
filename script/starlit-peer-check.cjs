@@ -77,6 +77,49 @@ async function startPeer(name, binary, port, syncPort) {
         fs.writeFileSync(reverse,'standart Syncthing → Starlit Sync\n');await b.api('db/scan?folder=two-way','POST');
         await waitFor(()=>fs.existsSync(received)&&hash(received)===hash(reverse),'bidirectional return transfer');
         checks.push('Two-way sync transfers a file from official Syncthing back to Starlit Sync with matching SHA256.');
+        // Test changes exist on Starlit only. The official peer sees the
+        // separately shared send-only folder, never the test tree.
+        const test = await a.api('config/defaults/folder');
+        test.id = 'test-only';
+        test.path = path.join(a.home, test.id);
+        fs.mkdirSync(test.path);
+        const pending = 'pending.lua';
+        fs.writeFileSync(path.join(test.path, pending), 'print("hold")');
+        fs.writeFileSync(path.join(test.path, 'server.cfg'), 'port 3020\n');
+        await a.api('config/folders/' + test.id, 'PUT', test);
+        await a.api('db/scan?folder=' + test.id, 'POST');
+        const live = path.join(a.home, 'one-way', 'server.cfg');
+        const remote = path.join(b.home, 'one-way', 'server.cfg');
+        fs.writeFileSync(live, 'port 3010\n');
+        await a.api('db/scan?folder=one-way','POST');
+        await waitFor(() => fs.existsSync(remote) && hash(remote) === hash(live), 'initial live configuration');
+        const review = (action, args = {}) => a.api('starlit/review', 'POST', {test: test.id, live: 'one-way', action, ...args});
+        const selected = (await review('compare')).files.filter(f => f.path === 'server.cfg');
+        const {items} = await review('create', {title: 'Config only', files: selected});
+        const id = items[0].id;
+        await review('approve', {id});
+        assert.equal(fs.readFileSync(remote, 'utf8'), 'port 3010\n');
+        const publish = async id => {
+            await waitFor(async () => {
+                for (const name of [test.id, 'one-way']) {
+                    if ((await a.api('db/status?folder=' + name)).state !== 'idle') return false;
+                }
+                return true;
+            }, 'local folder readiness');
+            await review('publish', {id, confirm: 'one-way'});
+        };
+        await publish(id);
+        await waitFor(() => fs.existsSync(remote) && fs.readFileSync(remote, 'utf8') === 'port 3020\n', 'only reviewed configuration on official peer');
+        assert.equal(fs.existsSync(path.join(b.home, 'one-way', pending)), false);
+        assert.ok(fs.existsSync(target));
+        assert.equal(fs.existsSync(path.join(b.home, 'one-way', '.git')), false);
+        checks.push('The official receive-only peer gets just the approved config edit. The pending script stays in the test folder.');
+        const revert = (await review('rollback', {id})).items.at(-1);
+        await review('approve', {id: revert.id});
+        await publish(revert.id);
+        await waitFor(() => fs.existsSync(remote) && fs.readFileSync(remote,'utf8') === 'port 3010\n', 'reverted configuration on official peer');
+        assert.equal(fs.readFileSync(path.join(test.path, 'server.cfg'), 'utf8'), 'port 3020\n');
+        checks.push('A reviewed revert restores the previous config on the official peer while preserving the test version.');
         success=true;
     } finally {
         for(const peer of peers){try{await peer.api('system/shutdown','POST');}catch{} }

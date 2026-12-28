@@ -24,6 +24,7 @@
   <link href="assets/css/tree.css" rel="stylesheet"/>
   <link href="assets/css/overrides.css" rel="stylesheet"/>
   <link href="assets/css/theme.css" rel="stylesheet"/>
+  <link href="assets/css/starlitReview.css" rel="stylesheet"/>
 </head>
 
 <body>
@@ -170,6 +171,7 @@
           <p translate>Manage the folders you share and the devices you trust.</p>
         </div>
         <div class="starlit-toolbar-actions">
+          <button type="button" class="btn btn-default" data-toggle="modal" data-target="#localReview"><span class="fas fa-code-fork" aria-hidden="true"></span> <span translate>Local Git</span></button>
           <button type="button" class="btn btn-default" ng-click="showSettings()"><span class="fas fa-sliders" aria-hidden="true"></span> <span translate>Easy settings</span></button>
           <button type="button" class="btn btn-primary" ng-click="addFolder()"><span class="fas fa-plus" aria-hidden="true"></span> <span translate>Add Folder</span></button>
         </div>
@@ -1087,6 +1089,7 @@
   <ng-include src="'syncthing/device/editDeviceModalView.html'"></ng-include>
   <ng-include src="'syncthing/device/globalChangesModalView.html'"></ng-include>
   <ng-include src="'syncthing/folder/editFolderModalView.html'"></ng-include>
+  <ng-include ng-if="authenticated" src="'syncthing/folder/starlitReviewView.html'"></ng-include>
   <ng-include src="'syncthing/folder/restoreVersionsModalView.html'"></ng-include>
   <ng-include src="'syncthing/folder/restoreVersionsConfirmation.html'"></ng-include>
   <ng-include src="'syncthing/settings/settingsModalView.html'"></ng-include>
@@ -1126,6 +1129,7 @@
   <script type="text/javascript" src="syncthing/core/module.js"></script>
   <script type="text/javascript" src="syncthing/core/starlitControls.js"></script>
   <script type="text/javascript" src="syncthing/core/starlitFiles.js"></script>
+  <script type="text/javascript" src="syncthing/core/starlitReview.js"></script>
   <script type="text/javascript" src="syncthing/core/alwaysNumberFilter.js"></script>
   <script type="text/javascript" src="syncthing/core/basenameFilter.js"></script>
   <script type="text/javascript" src="syncthing/core/binaryFilter.js"></script>

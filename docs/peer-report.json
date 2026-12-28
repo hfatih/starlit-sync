@@ -5,7 +5,9 @@
     "Send-only → receive-only transfers a 1 MiB Unicode-named file with matching SHA256.",
     "Remote replacement retains the original file in the receive-only peer’s .stversions.",
     "A receive-only peer does not send a locally created file back to the source.",
-    "Two-way sync transfers a file from official Syncthing back to Starlit Sync with matching SHA256."
+    "Two-way sync transfers a file from official Syncthing back to Starlit Sync with matching SHA256.",
+    "The official receive-only peer gets just the approved config edit. The pending script stays in the test folder.",
+    "A reviewed revert restores the previous config on the official peer while preserving the test version."
   ],
   "network": "loopback only",
   "productionTouched": false

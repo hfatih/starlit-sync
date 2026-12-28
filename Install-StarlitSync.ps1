@@ -11,6 +11,16 @@ if (-not $sourceRoot.Equals($targetRoot, [StringComparison]::OrdinalIgnoreCase))
         $source = Join-Path $sourceRoot $name
         if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination (Join-Path $targetRoot $name) -Force }
     }
+    $docs = Join-Path $sourceRoot 'docs'
+    if (Test-Path -LiteralPath (Join-Path $docs 'LOCAL-GIT.tr.md')) {
+        $targetDocs = Join-Path $targetRoot 'docs'
+        $targetShots = Join-Path $targetDocs 'screenshots'
+        New-Item -ItemType Directory -Path $targetShots -Force | Out-Null
+        foreach ($name in @('LOCAL-GIT.tr.md', 'LOCAL-GIT.md', 'screenshots\local-git.png')) {
+            $source = Join-Path $docs $name
+            if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination (Join-Path $targetDocs $name) -Force }
+        }
+    }
 }
 if (-not $NoShortcut) {
     $shell = New-Object -ComObject WScript.Shell
