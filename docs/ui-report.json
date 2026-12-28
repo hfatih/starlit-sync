@@ -9,6 +9,10 @@
       "passed": true
     },
     {
+      "name": "automatic local Git backups without a release or PR, file history and line restore",
+      "passed": true
+    },
+    {
       "name": "Starlit theme and live status favicon load",
       "passed": true
     },

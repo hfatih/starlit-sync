@@ -11,6 +11,10 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         hold: 'On hold', close: 'Closed', reopen: 'Reopened', publish: 'Published', rollback: 'Revert requested', recover: 'Recovered'};
     vm.sources = function (f) { return f.type !== 'receiveencrypted' && f.filesystemType === 'basic'; };
     vm.targets = function (f) { return f.type === 'sendonly' && f.filesystemType === 'basic' && f.id !== vm.test; };
+    vm.canBackUp = function () {
+        var folder = ($scope.folders || {})[vm.test];
+        return folder && (folder.type === 'sendreceive' || folder.type === 'receiveonly');
+    };
     vm.ready = function () { return vm.test && vm.live && vm.live !== vm.test; };
     vm.kind = function (f) { return !f.before ? 'Added' : !f.after ? 'Deleted' : 'Modified'; };
     vm.configFile = function (f) { return /\.(cfg|ini|env|conf|toml|yaml|yml|json)$/i.test(f.path); };
@@ -33,11 +37,13 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         vm.proposed = '';
     }
     vm.whole = function (f, value) {
+        vm.confirm = '';
         delete vm.lines[f.path];
         vm.picks[f.path] = value;
         syncChecks(f);
     };
     vm.toggleLine = function () {
+        vm.confirm = '';
         var path = vm.preview.path;
         vm.picks[path] = false;
         var selected = vm.edits.filter(function (e) { return e.checked; }).map(function (e) { return e.id; });
@@ -46,6 +52,9 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         vm.proposed = '';
     };
     vm.previewSelection = function () {
+        if (vm.tab === 'history') {
+            return historyCall('preview', restoreArgs(), function (data) { vm.proposed = data.diff; });
+        }
         call('preview', {files: [fileRequest(vm.preview)]}, function (data) { vm.proposed = data.diff; });
     };
     vm.selectionSize = function () {
@@ -68,13 +77,14 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         vm.requests = data.items.filter(function (i) { return i.files; }).reverse();
         vm.issues = data.items.filter(function (i) { return !i.files; }).reverse();
     }
-    function call(action, args, done) {
-        if (vm.busy || !vm.ready()) { return; }
+    function call(action, args, done, history) {
+        if (vm.busy || !(history ? vm.canBackUp() : vm.ready())) { return; }
         vm.busy = true;
         vm.error = vm.message = '';
-        var request = angular.extend({action: action, test: vm.test, live: vm.live}, args);
-        return $http.post(urlbase + '/starlit/review', request).then(function (res) {
-            setBoard(res.data);
+        var request = angular.extend({action: action, test: vm.test}, args);
+        if (!history) { request.live = vm.live; }
+        return $http.post(urlbase + '/starlit/' + (history ? 'history' : 'review'), request).then(function (res) {
+            if (!history) { setBoard(res.data); }
             if (done) { done(res.data); }
             if (res.data.warning) { vm.message = res.data.warning; }
         }, function (err) {
@@ -86,11 +96,15 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         }).finally(function () { vm.busy = false; });
     }
     vm.switchTab = function (tab) {
+        if (vm.tab === 'history' || tab === 'history') { resetFiles(); }
         vm.tab = tab;
         vm.item = vm.preview = null;
         vm.form = {};
         vm.confirm = vm.comment = '';
         vm.deletes = false;
+        vm.archive = vm.snapshot = null;
+        vm.fileHistory = '';
+        if (tab === 'history') { vm.backups('history'); }
     };
     vm.changePair = function () {
         resetFiles();
@@ -100,6 +114,7 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         if (vm.ready()) { call('list'); }
     };
     vm.refresh = function () {
+        if (vm.tab === 'history') { return vm.backups('history'); }
         call('list', {}, function () {
             vm.switchTab(vm.tab);
             resetFiles();
@@ -119,14 +134,59 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
     };
     vm.inspect = function (f) {
         vm.preview = null;
+        if (vm.tab === 'history') {
+            vm.confirm = '';
+            vm.lines = Object.create(null);
+            vm.picks = Object.create(null);
+            return historyCall('preview', {commit: vm.snapshot.commit, path: f.path}, function (data) {
+                displayPreview(data.file, data);
+            });
+        }
         var args = vm.item ? {id: vm.item.id, path: f.path} : {files: [f]};
-        call('preview', args, function (data) {
-            vm.preview = f;
-            vm.diff = data.diff || '';
-            vm.edits = data.edits || [];
-            vm.lineLimit = 100;
-            vm.context = false;
-            syncChecks(f);
+        call('preview', args, function (data) { displayPreview(f, data); });
+    };
+    function displayPreview(f, data) {
+        vm.preview = f;
+        vm.diff = data.diff || '';
+        vm.edits = data.edits || [];
+        vm.lineLimit = 100;
+        vm.context = false;
+        syncChecks(f);
+    }
+    function historyCall(action, args, done) {
+        return call(action, args, done, true);
+    }
+    vm.backups = function (action, offset, path) {
+        resetFiles();
+        vm.paths = [];
+        vm.safetyCopy = '';
+        vm.confirm = '';
+        vm.snapshot = vm.archive = null;
+        vm.offset = offset || 0;
+        vm.fileHistory = path || '';
+        historyCall(action, {offset: vm.offset, path: vm.fileHistory}, function (data) {
+            vm.archive = data;
+        });
+    };
+    vm.browse = function (revision) {
+        resetFiles();
+        vm.snapshot = revision;
+        if (vm.fileHistory) { return vm.inspect({path: vm.fileHistory}); }
+        historyCall('browse', {commit: revision.commit}, function (data) {
+            vm.paths = data.paths || [];
+        });
+    };
+    function restoreArgs() {
+        var f = vm.preview;
+        return {commit: vm.snapshot.commit, path: f.path, before: f.before, lines: vm.lines[f.path],
+            whole: !!vm.picks[f.path], confirm: vm.confirm};
+    }
+    vm.restore = function () {
+        historyCall('restore', restoreArgs(), function (data) {
+            vm.preview = vm.snapshot = vm.archive = null;
+            vm.confirm = '';
+            vm.message = data.problem || 'Restored to the test folder. Release files are unchanged.';
+            vm.safetyCopy = data.safetyCopy;
         });
     };
     vm.create = function (issue) {
@@ -152,8 +212,9 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         $scope.$evalAsync(function () {
             vm.preview = null;
             vm.diff = vm.confirm = '';
+            vm.safetyCopy = '';
             vm.deletes = false;
-            if (vm.ready() && !vm.busy) { vm.refresh(); }
+            if ((vm.ready() || vm.tab === 'history') && !vm.busy) { vm.refresh(); }
         });
     }
     function keepOpen(e) { if (vm.busy) { e.preventDefault(); } }

@@ -970,7 +970,7 @@
           </div>
           <div class="starlit-local-section">
           <h3 class="starlit-local-title" translate>This Device</h3>
-          <div class="panel panel-default" ng-repeat="deviceCfg in [thisDevice()]">
+          <div class="panel panel-default" ng-repeat="deviceCfg in [thisDevice()] track by deviceCfg.deviceID">
             <button class="btn panel-heading" data-toggle="collapse" data-target="#device-this" aria-expanded="false">
               <h4 class="panel-title">
                 <identicon class="panel-icon" data-value="deviceCfg.deviceID"></identicon>

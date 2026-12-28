@@ -130,6 +130,29 @@ async function startPeer(name, binary, port, syncPort) {
         await waitFor(() => fs.existsSync(remote) && fs.readFileSync(remote,'utf8') === originalCfg, 'reverted configuration on official peer');
         assert.equal(fs.readFileSync(path.join(test.path, 'server.cfg'), 'utf8'), testCfg);
         checks.push('A reviewed revert restores the previous config on the official peer while preserving the test version.');
+        if (process.platform !== 'win32' || fs.existsSync('K:\\FivemYedek')) {
+            const history = (action,args={})=>a.api('starlit/history','POST',{test:'two-way',action,...args});
+            const receivedCfg = path.join(a.home,'two-way','server.cfg');
+            const peerCfg = path.join(b.home,'two-way','server.cfg');
+            fs.writeFileSync(peerCfg,originalCfg);
+            await b.api('db/scan?folder=two-way','POST');
+            await waitFor(()=>fs.existsSync(receivedCfg) && hash(receivedCfg)===hash(peerCfg),'first remote test version');
+            const first=(await history('enable')).revisions[0].commit;
+            fs.writeFileSync(peerCfg,testCfg);
+            await b.api('db/scan?folder=two-way','POST');
+            await waitFor(async()=> (await history('history')).revisions?.length===2,'Git backup triggered by remote edit');
+            const file={commit:first,path:'server.cfg'};
+            const preview=await history('preview',file);
+            assert.equal(preview.edits.length,5);
+            await history('restore',{...file,before:preview.file.before,lines:[preview.edits[2].id],confirm:'two-way'});
+            await a.api('db/scan?folder=two-way','POST');
+            await waitFor(()=>fs.readFileSync(peerCfg,'utf8')===testCfg.replace('port 3020','port 3010'),'restored port on test peer');
+            assert.equal(fs.readFileSync(live,'utf8'),originalCfg);
+            assert.equal(fs.readFileSync(remote,'utf8'),originalCfg);
+            assert.equal(fs.existsSync(path.join(b.home,'two-way','.git')),false);
+            await history('disable');
+            checks.push('A remote edit in a two-way test share is backed up without a PR. A one-line restore returns to that test peer and leaves the separate release share intact.');
+        }
         success=true;
     } finally {
         for(const peer of peers){try{await peer.api('system/shutdown','POST');}catch{} }

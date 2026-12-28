@@ -4,7 +4,25 @@ Test sunucusunda değişen satırları veya dosyaları seç, incele ve onayladı
 
 ![Yerel Git ekranında bir server.cfg satırının karşılaştırılması](screenshots/local-git.png)
 
-## İlk kurulum
+## PR açmadan otomatik Git yedekleri
+
+1. Yedekleme bilgisayarında `git --version` çalışmalı. Windows’ta `K:\FivemYedek` erişilebilir ve yazılabilir olmalı. Starlit başka bir sürücüye geçmez. Arşiv yolu **Yedek konumu** altında görünür.
+2. **Yerel Git** ekranında yalnızca **Test klasörü** seç. **Git yedekleri → Aç ve ilk yedeği al** ile ilk kaydı oluştur. Canlı klasörü seçmen veya PR açman gerekmez. Yeni bir klasör için ayrıca etkinleştir. Otomatik yedekleme çift yönlü ve yalnız al türündeki yerel test klasörlerinde çalışır.
+3. İlk kaydı gördükten sonra tarayıcıyı kapatabilirsin. Starlit çalışırken Syncthing'in yerel veya uzak değişiklik bildirimlerini iki saniyelik aralıklarla toplar. Başlangıçta ve beş dakikada bir tam tarama yapar. Birbirini hızla izleyen kayıtlar tek sürümde birleşebilir. Önemli bir düzenlemeden önce **Şimdi yedekle** düğmesini kullan. İçerik aynıysa yeni kayıt eklenmez. Geçmişi yenilemek için üstteki yenileme düğmesine bas.
+4. Tarih ve saate göre bir yedek seç, dosya adını ara ve üzerine tıkla. **Dosya geçmişi** yalnızca o dosyanın kaydedilmiş sürümlerini listeler. Silinmiş bir dosya için silmeden önceki yedeği aç. **Daha eski sürümler** ile 50’şer kayıt geriye gidebilirsin.
+5. Sol tarafta testteki mevcut dosyayı, sağda eski sürümü görürsün. Örneğin beş ayar arasından yalnızca port satırını işaretle, **Seçilen değişiklikleri önizle** ile farkı kontrol et. Tamamı için **Dosyanın tamamını geri yükle** kutusunu kullan. Test klasörünün kimliğini yaz ve geri yüklemeyi onayla.
+
+![Tek bir ayarı test klasörüne geri yükleme](screenshots/git-backups.png)
+
+Geri yüklemeden önce Starlit mevcut dosyayı Git’e kaydeder ve doğrular. Önizlemeden sonra dosya değiştiyse işlem durur. Geri yüklenen içerik de kayda girer. Eski sürümler otomatik silinmez. **Otomatik yedeklemeyi durdur** geçmişi korur. Diskteki boş alanı kontrol et.
+
+**Hedef yalnızca seçilen test klasörüdür.** Çift yönlü paylaşımda geri yüklenen içerik test cihazlarına eşitlenir. Yalnız al modunda düzenleme yerelde kalır. Canlı cihazı test paylaşımına ekleme. Canlıya göndermek için aşağıdaki inceleme sürecini kullan.
+
+- Gizli bilgiler Git geçmişinde kalabilir. Yedek konumunu eşitleme dışında ve erişimi kısıtlı tut. Windows arşivi `K:\FivemYedek\StarlitSync\<anahtar>\history.git`, diğer sistemlerde Starlit veri dizini altındaki `StarlitSync/<anahtar>/history.git` yolundadır. Anahtar profili, klasör kimliğini ve gerçek kök yolunu kapsar. Bunlar değişirse eski arşiv otomatik bağlanmaz.
+- Windows’ta mevcut bir `C:\FivemRP` dosyasını bu ekrandan geri yüklemeden önce ayrıca `K:\FivemYedek` altında yeni, zaman damgalı bir dizinde doğrulanmış kopya alınır. Kopya doğrulanamazsa yazma durur.
+- Arşiv başına 100.000 normal dosya, dosya başına 64 MiB sınırı vardır. Büyük dosyalar ve bağlantılar atlanır. Syncthing dışlamaları, geçici ve dahili dosyalar, Git dizinleri ve boş dizinler kaydedilmez. Dosya izinleri ve sahiplik geçmişe dahil değildir. Satır seçimi en fazla 512 KiB UTF-8 metin ve 10.000 değişiklikle sınırlıdır. Git geçmişi aynı diskin kaybına karşı tek başına koruma sağlamaz.
+
+## Canlıya gönderim için ilk kurulum
 
 1. İncelemeyi yöneten bilgisayarda `git --version` çalışmalı. Git, uygulamanın `PATH` değişkeninden bulunur. Sonradan kurduysan Starlit’i yeniden başlat. Karşı cihazda yalnız Syncthing yeterli.
 2. **Test** klasörünü test sunucusuyla eşitle. Canlı cihazı bu paylaşımın dışında tut.

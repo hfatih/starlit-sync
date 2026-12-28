@@ -83,12 +83,16 @@ func valid(path string) bool {
 // A rule on either side excludes the item from both sides. Otherwise an
 // ignored test file could look like a request to delete the live copy.
 func (p pair) allowed(path string) bool {
+	return p.test.allowed(path) && p.live.allowed(path)
+}
+
+func (f folder) allowed(path string) bool {
 	if !valid(path) {
 		return false
 	}
 	for name := filepath.FromSlash(path); name != "."; name = filepath.Dir(name) {
 		n := fs.UnicodeLowercaseNormalized(name)
-		if n == p.test.marker || n == p.live.marker || p.test.matcher.Match(name).IsIgnored() || p.live.matcher.Match(name).IsIgnored() {
+		if n == f.marker || f.matcher.Match(name).IsIgnored() {
 			return false
 		}
 	}

@@ -29,6 +29,10 @@ func (s *service) starlitReviewHandler() http.HandlerFunc {
 		}
 		return nil
 	}}
+	return localGitHandler(reviews.Run)
+}
+
+func localGitHandler[Q, R any](run func(context.Context, Q) (R, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
@@ -37,14 +41,14 @@ func (s *service) starlitReviewHandler() http.HandlerFunc {
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 		dec.DisallowUnknownFields()
-		var q starlitgit.Request
+		var q Q
 		if dec.Decode(&q) != nil || dec.Decode(new(any)) != io.EOF {
 			http.Error(w, "Invalid review request", http.StatusBadRequest)
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 		defer cancel()
-		res, err := reviews.Run(ctx, q)
+		res, err := run(ctx, q)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return

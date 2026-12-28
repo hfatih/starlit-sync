@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,6 +26,10 @@ type repository struct {
 // Only run plumbing commands in our own bare repository. Never discover a
 // repository in a synced folder, run hooks, or read a user's Git configuration.
 func (g repository) run(ctx context.Context, input []byte, args ...string) ([]byte, error) {
+	return g.runReader(ctx, bytes.NewReader(input), args...)
+}
+
+func (g repository) runReader(ctx context.Context, input io.Reader, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	opts := []string{"--no-pager", "-c", "core.hooksPath=" + filepath.Join(g.dir, "disabled-hooks"),
@@ -37,7 +42,7 @@ func (g repository) run(ctx context.Context, input []byte, args ...string) ([]by
 			cmd.Env = append(cmd.Env, key+"="+v)
 		}
 	}
-	cmd.Stdin = bytes.NewReader(input)
+	cmd.Stdin = input
 	out, err := cmd.Output()
 	if err != nil {
 		var ex *exec.ExitError

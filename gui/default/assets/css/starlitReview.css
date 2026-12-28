@@ -60,6 +60,12 @@
 #localReview .line-option.chosen { background: rgba(213,141,177,.15); box-shadow: inset 3px 0 var(--st-accent, #287298); }
 #localReview .line-preview { margin-top: 10px; }
 #localReview .review-preview details { margin-top: 10px; }
+#localReview .backup-list { max-height: 25vh; }
+#localReview .backup-revision time { display: inline; }
+#localReview .backup-panel .picked { background: var(--st-raised, rgba(128,128,128,.1)); }
+#localReview .backup-panel details { margin: 8px 0; }
+#localReview .backup-panel details code { display: block; margin-top: 6px; }
+#localReview .review-confirm label { margin-bottom: 10px; }
 @media (max-width: 700px) {
   #localReview .line-option { grid-template-columns: 30px minmax(0,1fr); }
   #localReview .line-option input { grid-row: 1 / 3; }

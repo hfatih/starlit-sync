@@ -2,7 +2,23 @@
 
 [Türkçe kullanım](LOCAL-GIT.tr.md)
 
-## Set up two independent shares
+## Automatic backups without a pull request
+
+1. Ensure Git is on the review machine's PATH. On Windows, make sure `K:\FivemYedek` exists and is writable. There is no drive fallback.
+2. Choose a two-way or receive-only test folder in **Local Git**. Open **Git backups → Enable and save first backup**. No release folder or PR is required. Enable each folder separately.
+3. The engine groups Syncthing index notifications every two seconds and rescans on startup and every five minutes. Keep Starlit running. The browser can be closed. Rapid edits may share one snapshot. Use **Back up now** before important changes. Identical contents do not add a revision. Refresh to load recent versions.
+4. Choose a timestamp and search for a file. **File history** lists that file's versions. For a deleted file, browse an earlier snapshot. **Older versions** pages back 50 entries at a time.
+5. Compare the current test copy with the saved version. Select and preview the desired rows or check **Restore the whole file**. Enter the test folder ID to confirm. Starlit saves and verifies the current file before replacement, rejects stale previews and records the restored version.
+
+[Example restore screen](screenshots/git-backups.png)
+
+Restores write only to test. Two-way shares send the restored content to their peers. Receive-only changes stay local. Keep production devices off the test share. Publishing still requires the separate review workflow.
+
+Windows keeps the bare Git repository at `K:\FivemYedek\StarlitSync\<key>\history.git`. Other platforms use `StarlitSync/<key>/history.git` under the Starlit data directory. Check **Backup location** for the path. The key includes the profile, folder ID and resolved path. Changes to those values select a different archive. Before overwriting an existing file under `C:\FivemRP` on Windows, the restore operation also verifies a separate timestamped copy under `K:\FivemYedek`.
+
+Keep backups private and outside synchronized folders. Secrets can remain in Git. Stopping automatic backups preserves existing versions. Monitor free space as history is retained indefinitely. A repository cannot protect against loss of its own disk. Each snapshot supports up to 100,000 regular files of up to 64 MiB each. Ignored paths, Git metadata, links, oversized files, Syncthing temporary and internal files and empty directories are excluded. Only file contents are versioned. See the line selection limits below.
+
+## Set up two independent shares for publication
 
 Install Git on the review machine and ensure `git --version` works on the PATH used by Starlit. No account or Git remote is needed. The receiving machine can run standard Syncthing.
 

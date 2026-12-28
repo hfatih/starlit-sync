@@ -16,7 +16,7 @@ if (-not $sourceRoot.Equals($targetRoot, [StringComparison]::OrdinalIgnoreCase))
         $targetDocs = Join-Path $targetRoot 'docs'
         $targetShots = Join-Path $targetDocs 'screenshots'
         New-Item -ItemType Directory -Path $targetShots -Force | Out-Null
-        foreach ($name in @('LOCAL-GIT.tr.md', 'LOCAL-GIT.md', 'screenshots\local-git.png')) {
+        foreach ($name in @('LOCAL-GIT.tr.md', 'LOCAL-GIT.md', 'screenshots\local-git.png', 'screenshots\git-backups.png')) {
             $source = Join-Path $docs $name
             if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination (Join-Path $targetDocs $name) -Force }
         }

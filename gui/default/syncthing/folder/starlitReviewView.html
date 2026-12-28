@@ -14,9 +14,10 @@
               <option value="" translate>Select folder</option>
             </select>
           </label>
-          <button class="btn btn-default" ng-click="git.refresh()" ng-disabled="!git.ready()" title="{{'Refresh' | translate}}" aria-label="{{'Refresh' | translate}}"><span class="fas fa-refresh"></span></button>
+          <button class="btn btn-default" ng-click="git.refresh()" ng-disabled="!git.ready() && git.tab !== 'history'" title="{{'Refresh' | translate}}" aria-label="{{'Refresh' | translate}}"><span class="fas fa-refresh"></span></button>
         </div>
-        <p class="help-block" ng-if="!git.ready()" translate>Use a separate send-only folder shared with the live server. Keep the test folder off that server. Git history stays on this device.</p>
+        <p class="help-block" ng-if="!git.ready() && git.tab !== 'history'" translate>Use a separate send-only folder shared with the live server. Keep the test folder off that server. Git history stays on this device.</p>
+        <p class="help-block" ng-if="!git.test" translate>For automatic Git backups, select just the test folder.</p>
         <div class="review-notice" role="status" ng-if="git.busy"><span class="fas fa-spinner fa-spin"></span> <span translate>Working locally…</span></div>
         <div class="alert alert-danger" role="alert" ng-if="git.error">{{git.error}}</div>
         <div class="alert alert-info" role="status" ng-if="git.message">{{git.message | translate}}</div>
@@ -27,14 +28,60 @@
           <button class="btn btn-warning" ng-click="git.act('recover')" ng-disabled="git.confirm !== git.live" translate>Recover release</button>
         </div>
 
-        <div ng-if="git.ready() && !git.board.pending">
+        <div ng-if="(git.ready() || git.canBackUp()) && !git.board.pending">
           <div class="review-tabs">
-            <button class="btn" ng-class="{active: git.tab === 'compare'}" ng-click="git.switchTab('compare')" translate>Changes</button>
-            <button class="btn" ng-class="{active: git.tab === 'reviews'}" ng-click="git.switchTab('reviews')"><span translate>Pull requests</span> <small>{{git.requests.length}}</small></button>
-            <button class="btn" ng-class="{active: git.tab === 'issues'}" ng-click="git.switchTab('issues')"><span translate>Issues</span> <small>{{git.issues.length}}</small></button>
+            <button class="btn" ng-disabled="!git.ready()" ng-class="{active: git.tab === 'compare' && git.ready()}" ng-click="git.switchTab('compare')" translate>Changes</button>
+            <button class="btn" ng-disabled="!git.ready()" ng-class="{active: git.tab === 'reviews'}" ng-click="git.switchTab('reviews')"><span translate>Pull requests</span> <small>{{git.requests.length}}</small></button>
+            <button class="btn" ng-disabled="!git.ready()" ng-class="{active: git.tab === 'issues'}" ng-click="git.switchTab('issues')"><span translate>Issues</span> <small>{{git.issues.length}}</small></button>
+            <button class="btn history-tab" ng-if="git.canBackUp()" ng-class="{active: git.tab === 'history'}" ng-click="git.switchTab('history')"><span class="fas fa-history" aria-hidden="true"></span> <span translate>Git backups</span></button>
             <code ng-if="git.board.head" title="{{git.board.head}}">live · {{git.board.head | limitTo:8}}</code>
           </div>
-          <div ng-if="git.tab === 'compare'">
+          <div ng-if="git.tab === 'history'" class="backup-panel">
+            <div ng-if="git.archive">
+              <div class="review-line">
+                <strong><span translate>Automatic backups</span> · <span ng-class="{added:git.archive.enabled}" ng-bind="(git.archive.enabled ? 'Enabled' : 'Disabled') | translate"></span></strong>
+                <button ng-if="!git.archive.enabled" class="btn btn-primary backup-enable" ng-click="git.backups('enable')" translate>Enable and save first backup</button>
+                <button ng-if="git.archive.enabled" class="btn btn-default backup-save" ng-click="git.backups('save')" translate>Back up now</button>
+                <button ng-if="git.archive.enabled" class="btn btn-link backup-disable" ng-click="git.backups('disable')" translate>Stop automatic backups</button>
+              </div>
+              <p ng-if="!git.archive.enabled" class="help-block" translate>Includes secrets in test files. Ignored paths, links and files over 64 MiB are excluded. Stopping keeps past versions.</p>
+              <p ng-if="git.archive.problem" class="alert alert-warning" ng-bind="git.archive.problem | translate"></p>
+              <p ng-if="git.archive.skipped" class="alert alert-warning">{{git.archive.skipped}} <span translate>files skipped due to size or type</span></p>
+              <details><summary><span translate>Backup location</span><span ng-if="git.archive.checked"> · <span translate>Last check</span> {{git.archive.checked | date:'dd.MM.yyyy HH:mm:ss'}}</span></summary>
+                <code ng-bind="git.archive.location"></code>
+              </details>
+              <div class="review-line" ng-if="git.fileHistory || git.snapshot">
+                <button class="btn btn-default btn-sm backup-back" ng-click="git.backups('history',git.fileHistory ? 0 : git.offset)" translate>All backups</button>
+                <strong ng-if="git.fileHistory" ng-bind="git.fileHistory"></strong>
+                <time ng-if="git.snapshot">{{git.snapshot.at | date:'dd.MM.yyyy HH:mm:ss'}} · {{git.snapshot.commit | limitTo:8}}</time>
+              </div>
+              <div ng-if="!git.snapshot || git.fileHistory">
+                <div class="review-list backup-list" ng-if="git.archive.revisions.length">
+                  <button class="review-entry backup-revision" ng-repeat="rev in git.archive.revisions track by rev.commit" ng-class="{picked:git.snapshot.commit === rev.commit}" ng-click="git.browse(rev)">
+                    <time>{{rev.at | date:'dd.MM.yyyy HH:mm:ss'}}</time>
+                    <strong ng-bind="rev.title | translate"></strong>
+                    <code>{{rev.commit | limitTo:8}}</code>
+                  </button>
+                </div>
+                <button class="btn btn-link" ng-if="git.offset" ng-click="git.backups('history',git.offset - 50,git.fileHistory)" translate>Newer versions</button>
+                <button class="btn btn-link" ng-if="git.archive.more" ng-click="git.backups('history',git.offset + 50,git.fileHistory)" translate>Older versions</button>
+              </div>
+              <div ng-if="git.snapshot && !git.fileHistory">
+                <input class="form-control backup-filter" ng-model="git.search" placeholder="{{'Filter by path' | translate}}" aria-label="{{'Filter by path' | translate}}">
+                <div class="review-list">
+                  <div class="review-file" ng-repeat="path in (git.paths | filter:git.search | limitTo:git.limit) track by path" ng-class="{picked: git.preview.path === path}">
+                    <button class="review-path" ng-click="git.inspect({path:path})" ng-bind="path"></button>
+                    <button class="btn btn-link btn-sm file-history" ng-click="git.backups('history',0,path)" translate>File history</button>
+                  </div>
+                </div>
+                <p class="help-block" ng-if="!git.paths.length" translate>No files in this backup. Try an older version.</p>
+                <button class="btn btn-link" ng-if="(git.paths | filter:git.search).length > git.limit" ng-click="git.limit = git.limit + 100" translate>Show more</button>
+              </div>
+            </div>
+            <code ng-if="git.safetyCopy" ng-bind="git.safetyCopy"></code>
+            <button class="btn btn-default" ng-if="!git.archive && !git.busy" ng-click="git.backups('history')" translate>All backups</button>
+          </div>
+          <div ng-if="git.tab === 'compare' && git.ready()">
             <form class="review-line" ng-submit="git.compare()">
               <input id="review-prefix" class="form-control" ng-model="git.prefix" placeholder="{{'Subfolder, e.g. resources/cars (optional)' | translate}}" aria-label="{{'Subfolder' | translate}}">
               <button class="btn btn-primary" type="submit" translate>Compare folders</button>
@@ -47,7 +94,7 @@
             </div>
           </div>
 
-          <div ng-if="git.tab !== 'compare' && !git.item">
+          <div ng-if="(git.tab === 'reviews' || git.tab === 'issues') && !git.item">
             <div class="review-list">
               <button class="review-entry" ng-repeat="item in (git.tab === 'issues' ? git.issues : git.requests) track by item.id" ng-click="git.show(item)">
                 <span>#{{item.id}}</span><strong>{{item.title}}</strong>
@@ -87,6 +134,7 @@
               </div>
             </div>
             <button class="btn btn-link" ng-if="!git.item && (git.changes | filter:git.visible).length > git.limit" ng-click="git.limit = git.limit + 100" translate>Show more</button>
+          </div>
             <div class="review-preview" ng-if="git.preview">
               <div class="review-line">
                 <strong>{{git.preview.path}}</strong>
@@ -101,7 +149,8 @@
                   <button class="btn btn-default btn-sm" ng-click="git.context = !git.context">{{(git.context ? 'Choose lines' : 'Full diff') | translate}}</button>
                 </div>
                 <div ng-if="!git.context">
-                  <div class="line-header"><span translate>Release folder</span><span translate>Test folder</span></div>
+                  <div ng-if="git.tab !== 'history'" class="line-header"><span translate>Release folder</span><span translate>Test folder</span></div>
+                  <div ng-if="git.tab === 'history'" class="line-header"><span translate>Current test file</span><span translate>Saved version</span></div>
                   <div class="line-options">
                     <label ng-repeat="edit in git.edits | limitTo:git.lineLimit track by edit.id" class="line-option" ng-class="{chosen: edit.checked}">
                       <input type="checkbox" ng-model="edit.checked" ng-change="git.toggleLine()">
@@ -113,19 +162,29 @@
                 </div>
               </div>
               <div ng-if="!git.edits.length || git.context">
-                <p class="help-block" translate>− Release folder · + Proposed version</p>
+                <p ng-if="git.tab !== 'history'" class="help-block" translate>− Release folder · + Proposed version</p>
+                <p ng-if="git.tab === 'history'" class="help-block" translate>− Current test file · + Saved version</p>
                 <pre ng-if="git.diff" tabindex="0" starlit-diff="git.diff"></pre>
               </div>
               <div ng-if="!git.item && git.lines[git.preview.path]">
                 <button class="btn btn-default btn-sm line-preview" ng-click="git.previewSelection()" translate>Preview selected changes</button>
                 <pre ng-if="git.proposed" tabindex="0" starlit-diff="git.proposed"></pre>
               </div>
-              <p ng-if="!git.diff" translate>Empty, binary or larger than 512 KiB. Compare SHA-256 below.</p>
+              <p ng-if="!git.diff && git.preview.before !== git.preview.after" translate>Empty, binary or larger than 512 KiB. Compare SHA-256 below.</p>
+              <p ng-if="git.preview.before === git.preview.after" class="added" translate>This file already matches the backup.</p>
               <details ng-attr-open="{{git.diff ? undefined : ''}}"><summary>SHA-256</summary>
                 <code>− {{git.preview.before || '∅'}}</code><br><code>+ {{git.preview.after || '∅'}}</code>
               </details>
+              <div ng-if="git.tab === 'history' && git.preview.before !== git.preview.after" class="review-confirm">
+                <label><input class="restore-whole" type="checkbox" ng-model="git.picks[git.preview.path]" ng-change="git.whole(git.preview, git.picks[git.preview.path])"> <span translate>Restore the whole file</span></label>
+                <p translate>The current version will be saved first. Changes in a two-way test folder sync to its devices. Enter the test folder ID to confirm.</p>
+                <div class="review-line">
+                  <code ng-bind="git.test"></code>
+                  <input id="restore-confirm" class="form-control" autocomplete="off" ng-model="git.confirm" aria-label="{{'Test folder ID' | translate}}">
+                  <button class="btn btn-primary backup-restore" ng-disabled="git.test !== git.confirm || (!git.picks[git.preview.path] && !git.lines[git.preview.path])" ng-click="git.restore()" ng-bind="(git.picks[git.preview.path] ? 'Restore file to test' : 'Restore selected lines to test') | translate"></button>
+                </div>
+              </div>
             </div>
-          </div>
 
           <form class="review-form" ng-if="!git.item && (git.tab === 'issues' || (git.tab === 'compare' && git.selected().length))" ng-submit="git.create(git.tab === 'issues')">
             <input id="review-title" required maxlength="120" class="form-control" ng-model="git.form.title" placeholder="{{'Title' | translate}}" aria-label="{{'Title' | translate}}">

@@ -103,6 +103,7 @@ let browser;
                 await modal.locator('fieldset:not([disabled])').waitFor();
             };
             const publish = async () => {
+                await button('approve').waitFor();
                 await button('approve').click();
                 assert.equal(await button('publish').isDisabled(), true);
                 await modal.locator('#review-confirm').fill(pair.live);
@@ -195,6 +196,84 @@ let browser;
                 await page.locator('.starlit-toolbar').waitFor();
             }
         });
+        if (process.platform !== 'win32' || fs.existsSync('K:\\FivemYedek')) {
+            await check('automatic local Git backups without a release or PR, file history and line restore', async () => {
+                const test = await api('config/defaults/folder');
+                test.id = 'test-history';
+                test.label = 'Test';
+                test.path = fs.mkdtempSync(path.join(os.tmpdir(), 'starlit-history-'));
+                test.type = 'sendreceive';
+                const cfg = path.join(test.path,'server.cfg');
+                const original = 'sv_hostname "Test"\r\nsv_maxclients 32\r\nport 3010\r\nset locale tr\r\nset debug 0\r\n';
+                const updated = 'sv_hostname "Test 2"\r\nsv_maxclients 128\r\nport 3020\r\nset locale en\r\nset debug 1\r\n';
+                fs.writeFileSync(cfg,original);
+                const endpoint = 'starlit/history';
+                const history = () => api(endpoint,'POST',{test:test.id,action:'history'});
+                const modal = page.locator('#localReview');
+                const openHistory = async () => {
+                    await page.reload();
+                    await page.locator('[data-target="#localReview"]').click();
+                    await modal.locator('#review-test').selectOption({label:'Test'});
+                    await modal.locator('.history-tab').click();
+                };
+                try {
+                    await api('config','PUT',{...initial,folders:[test]});
+                    await api('db/scan?folder='+test.id,'POST');
+                    await openHistory();
+                    await modal.locator('.backup-enable').click();
+                    await modal.locator('.backup-revision').first().waitFor();
+                    const first=(await history()).revisions[0].commit;
+                    // Leave the review screen before editing. Only the engine is monitoring.
+                    await page.reload();
+                    fs.writeFileSync(cfg,updated);
+                    await api('db/scan?folder='+test.id,'POST');
+                    for(let i=0;i<40 && (await history()).revisions.length<2;i++) await delay(250);
+                    const board=await history();
+                    assert.equal(board.revisions.length,2);
+                    assert.equal(board.revisions[0].title,'Automatic backup');
+                    assert.equal(board.revisions[1].commit,first);
+                    await openHistory();
+                    await modal.locator('.backup-revision').first().click();
+                    await modal.locator('.file-history').click();
+                    await modal.locator('.backup-revision').nth(1).click();
+                    await modal.locator('.line-option input').nth(2).check();
+                    await modal.locator('.line-preview').click();
+                    await modal.locator('pre .plus').waitFor();
+                    assert.match(await modal.locator('pre').textContent(),/-port 3020\s+\+port 3010/);
+                    assert.doesNotMatch(await modal.locator('pre').textContent(),/\+set debug 0/);
+                    assert.equal(await modal.locator('.backup-restore').isDisabled(),true);
+                    await page.setViewportSize({width:1440,height:1600});
+                    await modal.locator('.modal-body').evaluate(el=>el.scrollTop=0);
+                    await page.screenshot({path:path.join(outDir,'git-backups.png')});
+                    await page.setViewportSize({width:375,height:740});
+                    assert.ok(await modal.locator('.modal-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+                    await page.setViewportSize({width:1440,height:1000});
+                    const restore = async () => {
+                        await modal.locator('#restore-confirm').fill(test.id);
+                        await modal.locator('.backup-restore').click();
+                        await modal.locator('.alert-info').waitFor();
+                    };
+                    await restore();
+                    assert.equal(fs.readFileSync(cfg,'utf8'),updated.replace('3020','3010'));
+                    await modal.locator('.backup-panel .btn-default').click();
+                    await modal.locator('.backup-revision').filter({hasText:first.slice(0,8)}).click();
+                    await modal.locator('.review-path').click();
+                    await modal.locator('.restore-whole').check();
+                    await restore();
+                    assert.equal(fs.readFileSync(cfg,'utf8'),original);
+                    assert.equal(fs.existsSync(path.join(test.path,'.git')),false);
+                    await modal.locator('.history-tab').click();
+                    await modal.locator('.backup-disable').click();
+                    await modal.locator('.backup-enable').waitFor();
+                    assert.equal((await history()).enabled,false);
+                } finally {
+                    await page.setViewportSize({width:1440,height:1000});
+                    await api('config','PUT',initial);
+                    await page.reload();
+                    await page.locator('.starlit-toolbar').waitFor();
+                }
+            });
+        }
         if (process.env.STARLIT_REVIEW_ONLY) return;
         await check('Starlit theme and live status favicon load', async () => {
             assert.match(await page.title(), /Starlit Sync/);
@@ -549,9 +628,15 @@ let browser;
         });
         await check('overview follows the existing transfer-unit preference', async () => {
             const toggle = page.locator('.starlit-local-section button[data-target="#device-this"]');
+            await page.waitForFunction(() => !!angular.element(document.documentElement).scope().thisDevice());
             await toggle.click();
-            // Bootstrap ignores a second toggle during the opening transition.
             await page.locator('#device-this.collapse.in').waitFor();
+            // Configuration refreshes replace the object for the same device.
+            await page.evaluate(() => {
+                const s = angular.element(document.documentElement).scope();
+                s.$apply(() => { s.devices[s.myID] = angular.copy(s.devices[s.myID]); });
+            });
+            assert.ok(await page.locator('#device-this.collapse.in').isVisible(), 'local panel closed after refreshing the same device');
             const units = page.locator('#device-this [ng-click="toggleUnits()"]').first();
             await units.click();
             assert.match(await page.locator('.starlit-transfer-strip').innerText(), /bps/);
