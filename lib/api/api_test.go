@@ -1038,7 +1038,6 @@ func TestTokenLogin(t *testing.T) {
 
 		token := acquireToken()
 		resp := tryLoadWithToken(token)
-		fmt.Printf("%+v\n", resp)
 		if !hasSessionCookie(resp.Cookies()) {
 			t.Errorf("Expected session cookie for valid token")
 		}
@@ -1094,6 +1093,7 @@ func TestApiCache(t *testing.T) {
 		t.Parallel()
 		url := baseURL + "/meta.js"
 		resp := httpGet(url, testAPIKey)
+		defer resp.Body.Close()
 		if resp.Header.Get("Cache-Control") != "max-age=0, no-cache, no-store" {
 			t.Errorf("Expected no-cache headers at %s", url)
 		}
@@ -1103,6 +1103,7 @@ func TestApiCache(t *testing.T) {
 		t.Parallel()
 		url := baseURL + "/rest/system/version"
 		resp := httpGet(url, testAPIKey)
+		defer resp.Body.Close()
 		if resp.Header.Get("Cache-Control") != "max-age=0, no-cache, no-store" {
 			t.Errorf("Expected no-cache headers at %s", url)
 		}
@@ -1149,8 +1150,13 @@ func startHTTPWithShutdownTimeout(t *testing.T, cfg config.Wrapper, shutdownTime
 	})
 	supervisor.Add(svc)
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	supervisor.ServeBackground(ctx)
+	done := supervisor.ServeBackground(ctx)
+	t.Cleanup(func() {
+		// Stop the API before closing its SQLite database and removing the
+		// temporary directory. Cancellation alone doesn't wait for shutdown.
+		cancel()
+		<-done
+	})
 
 	// Make sure the API service is listening, and get the URL to use.
 	addr := <-addrChan

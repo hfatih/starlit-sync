@@ -59,7 +59,8 @@ async function startPeer(name, binary, port, syncPort) {
             await local.api('config','PUT',cfg);
         }
         await waitFor(async()=>{const c=await a.api('system/connections');return c.connections[b.id]?.connected;},'mutual trusted connection');
-        checks.push('Starlit Sync connects to official Syncthing v2.1.7 using explicit mutual device trust.');
+        const peerVersion = (await b.api('system/version')).version;
+        checks.push('Starlit Sync connects to official Syncthing ' + peerVersion + ' using explicit mutual device trust.');
         const source=path.join(a.home,'one-way','örnek.bin');const target=path.join(b.home,'one-way','örnek.bin');
         fs.writeFileSync(source,crypto.randomBytes(1024*1024));await a.api('db/scan?folder=one-way','POST');
         await waitFor(()=>fs.existsSync(target)&&hash(target)===hash(source),'1 MiB file hash at official peer');

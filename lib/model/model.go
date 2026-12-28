@@ -2238,6 +2238,14 @@ func (m *model) SetIgnores(folder string, content []string) error {
 	if !ok {
 		return fmt.Errorf("folder %s does not exist", cfg.Description())
 	}
+	// Validate edits with a separate matcher before replacing the active
+	// .stignore. A failed parse must not change the next scan's rules.
+	if len(content) > 0 {
+		matcher := ignore.New(cfg.Filesystem())
+		if err := matcher.Parse(strings.NewReader(strings.Join(content, "\n")), ".stignore"); err != nil {
+			return err
+		}
+	}
 	return m.setIgnores(cfg, content)
 }
 

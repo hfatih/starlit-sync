@@ -8,11 +8,13 @@ package model
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/syncthing/syncthing/internal/db/sqlite"
+	"github.com/syncthing/syncthing/lib/build"
 	"github.com/syncthing/syncthing/lib/config"
 	"github.com/syncthing/syncthing/lib/events"
 	"github.com/syncthing/syncthing/lib/fs"
@@ -155,12 +157,24 @@ type testModel struct {
 func newModel(t testing.TB, cfg config.Wrapper, id protocol.DeviceID, protectedFiles []string) *testModel {
 	t.Helper()
 	evLogger := events.NewLogger()
-	mdb, err := sqlite.Open(t.TempDir())
+	dbDir := t.TempDir()
+	mdb, err := sqlite.Open(dbDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		mdb.Close()
+		// On Windows a just-deleted SQLite file may still be pending
+		// removal. TempDir retries sharing violations but not DIR_NOT_EMPTY.
+		// Leave the final cleanup and error reporting to TempDir.
+		if build.IsWindows {
+			for delay := time.Millisecond; delay <= 32*time.Millisecond; delay *= 2 {
+				if !errors.Is(os.RemoveAll(dbDir), os.ErrExist) {
+					break
+				}
+				time.Sleep(delay)
+			}
+		}
 	})
 	m := NewModel(cfg, id, mdb, protectedFiles, evLogger, protocol.NewKeyGenerator()).(*model)
 	ctx, cancel := context.WithCancel(t.Context())

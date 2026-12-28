@@ -28,7 +28,7 @@ jobs:
       - run: go test -parallel 1 ./lib/config ./lib/locations ./lib/api ./lib/assets ./lib/build
       - if: runner.os == 'Windows'
         run: go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
-      - run: go run build.go -no-upgrade -version v2.1.7-starlit.3 build syncthing
+      - run: go run build.go -no-upgrade -version v2.2.0-starlit.1 build syncthing
       - name: Verify the complete embedded UI
         if: runner.os == 'Linux'
         shell: bash

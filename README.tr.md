@@ -4,7 +4,9 @@
 
 Yumuşak pembe Starlit teması ve daha kolay senkronizasyon ayarları sunan bir [Syncthing fork'u](https://github.com/syncthing/syncthing). Dosyaların cihazların arasında aktarılır; bulut hesabı gerekmez.
 
-Temel sürüm **Syncthing v2.1.7**. Starlit Sync ile standart Syncthing birbirine bağlanabilir.
+Temel sürüm [Syncthing v2.2.0](https://github.com/syncthing/syncthing/releases/tag/v2.2.0). Starlit Sync ile standart Syncthing birbirine bağlanabilir.
+
+**v2.2.0-starlit.1** ayrıca Syncthing'in Türkçe dosya adları, göreli yollar, dahili dosyalar ve Windows dosya sahipliği için yaptığı dört düzeltmeyi içerir. Dosya seçici, eşitlemenin geçici dosyalarını ve dahili kayıtlarını gizler. Dışlamalar kaydedilemezse seçimlerin korunur ve klasör ayarları yeniden denemeni bekler. Saklama süresi belirtilmemiş eski sürümleme ayarlarını da düzenleyebilirsin.
 
 ![Starlit Sync çalışma alanı](docs/screenshots/starlit-sync.png)
 
@@ -108,7 +110,7 @@ go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
 Linux/macOS:
 
 ```sh
-go run build.go -no-upgrade -version v2.1.7-starlit.3 build syncthing
+go run build.go -no-upgrade -version v2.2.0-starlit.1 build syncthing
 ./starlit-sync serve
 ```
 

@@ -1,6 +1,6 @@
 <modal id="editFolder" status="default" icon="{{editFolderModalIcon()}}" heading="{{editFolderModalTitle()}}" large="yes" closeable="yes">
   <div class="modal-body">
-    <form role="form" name="folderEditor">
+    <form role="form" name="folderEditor" ng-attr-inert="{{folderSaving ? '' : undefined}}">
       <ul class="nav nav-tabs" ng-init="loadFormIntoScope(folderEditor)">
         <li ng-class="{disabled: isFolderTabDisabled('general')}">
           <a
@@ -488,13 +488,14 @@
     </form>
   </div>
   <div class="modal-footer">
-    <button type="button" class="btn btn-primary btn-sm" ng-click="saveFolder()" ng-disabled="folderEditor.$invalid">
+    <div class="alert alert-danger text-left starlit-save-error" role="alert" ng-if="folderSaveError">{{folderSaveError | translate}}</div>
+    <button type="button" class="btn btn-primary btn-sm" ng-click="saveFolder()" ng-disabled="folderEditor.$invalid || folderSaving || (currentFolder._editing === 'new-ignores' && ignores.disabled)">
       <span class="fas fa-check"></span>&nbsp;<span translate>Save</span>
     </button>
-    <button type="button" class="btn btn-default btn-sm" data-dismiss="modal">
+    <button type="button" class="btn btn-default btn-sm" data-dismiss="modal" ng-disabled="folderSaving">
       <span class="fas fa-times"></span>&nbsp;<span translate>Cancel</span>
     </button>
-    <button type="button" class="btn btn-warning pull-left btn-sm" data-toggle="modal" data-target="#remove-folder-confirmation" ng-if="editingFolderExisting()">
+    <button type="button" class="btn btn-warning pull-left btn-sm" data-toggle="modal" data-target="#remove-folder-confirmation" ng-if="editingFolderExisting()" ng-disabled="folderSaving">
       <span class="fas fa-minus-circle"></span>&nbsp;<span translate>Remove</span>
     </button>
   </div>

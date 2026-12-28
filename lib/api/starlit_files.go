@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/syncthing/syncthing/lib/config"
+	"github.com/syncthing/syncthing/lib/fs"
 )
 
 type starlitFile struct {
@@ -54,7 +55,7 @@ func starlitReadDirectory(rootPath, prefix string) (starlitDirectory, error) {
 		return result, errors.New("invalid relative path")
 	}
 	for _, part := range strings.Split(prefix, "/") {
-		if part == ".." || part == "" {
+		if part == ".." || part == "" || fs.IsInternal(part) || fs.IsTemporary(part) {
 			return result, errors.New("invalid path component")
 		}
 	}
@@ -79,30 +80,36 @@ func starlitReadDirectory(rootPath, prefix string) (starlitDirectory, error) {
 		return result, errors.New("not a directory")
 	}
 	// Bound both memory use and response size; do not recurse or read contents.
-	entries, err := dir.ReadDir(1001)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return result, err
-	}
-	result.Truncated = len(entries) > 1000
-	if result.Truncated {
-		entries = entries[:1000]
-	}
-	for _, entry := range entries {
-		if entry.Name() == ".stignore" || entry.Name() == ".stfolder" || entry.Name() == ".stversions" || strings.HasPrefix(entry.Name(), ".syncthing.") {
-			continue
+	const limit = 1000
+	for !result.Truncated {
+		entries, err := dir.ReadDir(limit + 1 - len(result.Entries))
+		if err != nil && !errors.Is(err, io.EOF) {
+			return result, err
 		}
-		kind := "file"
-		if entry.IsDir() {
-			kind = "directory"
+		if len(entries) == 0 {
+			break
 		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			kind = "symlink"
+		for _, entry := range entries {
+			if fs.IsInternal(entry.Name()) || fs.IsTemporary(entry.Name()) {
+				continue
+			}
+			if len(result.Entries) == limit {
+				result.Truncated = true
+				break
+			}
+			kind := "file"
+			if entry.IsDir() {
+				kind = "directory"
+			}
+			if entry.Type()&os.ModeSymlink != 0 {
+				kind = "symlink"
+			}
+			item := starlitFile{Name: entry.Name(), Type: kind}
+			if info, err := entry.Info(); err == nil {
+				item.Size = info.Size()
+			}
+			result.Entries = append(result.Entries, item)
 		}
-		item := starlitFile{Name: entry.Name(), Type: kind}
-		if info, err := entry.Info(); err == nil {
-			item.Size = info.Size()
-		}
-		result.Entries = append(result.Entries, item)
 	}
 	slices.SortFunc(result.Entries, func(a, b starlitFile) int {
 		if (a.Type == "directory") != (b.Type == "directory") {

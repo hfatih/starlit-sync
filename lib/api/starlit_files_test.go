@@ -38,6 +38,24 @@ func TestStarlitLocalFiles(t *testing.T) {
 	}
 }
 
+func TestStarlitFilesSkipSyncMetadata(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{".stfolder", ".StVersions", ".STIGNORE", "~syncthing~partial.tmp", ".syncthing.partial.tmp", "keep"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if name != "keep" {
+			if _, err := starlitReadDirectory(dir, name); err == nil {
+				t.Errorf("listed internal path %q", name)
+			}
+		}
+	}
+	got, err := starlitReadDirectory(dir, "")
+	if err != nil || len(got.Entries) != 1 || got.Entries[0].Name != "keep" {
+		t.Fatalf("root: %+v, %v", got, err)
+	}
+}
+
 func TestStarlitLocalFilesCannotFollowEscapeLink(t *testing.T) {
 	dir, outside := t.TempDir(), t.TempDir()
 	if err := os.Symlink(outside, filepath.Join(dir, "escape")); err != nil {
@@ -50,12 +68,22 @@ func TestStarlitLocalFilesCannotFollowEscapeLink(t *testing.T) {
 
 func TestStarlitLocalFilesBounded(t *testing.T) {
 	dir := t.TempDir()
-	for i := 0; i < 1001; i++ {
+	if err := os.Mkdir(filepath.Join(dir, ".stfolder"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 1000; i++ {
 		if _, err := os.MkdirTemp(dir, "item-"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	got, err := starlitReadDirectory(dir, "")
+	if err != nil || len(got.Entries) != 1000 || got.Truncated {
+		t.Fatalf("count=%d truncated=%v error=%v", len(got.Entries), got.Truncated, err)
+	}
+	if _, err := os.MkdirTemp(dir, "item-"); err != nil {
+		t.Fatal(err)
+	}
+	got, err = starlitReadDirectory(dir, "")
 	if err != nil || len(got.Entries) != 1000 || !got.Truncated {
 		t.Fatalf("count=%d truncated=%v error=%v", len(got.Entries), got.Truncated, err)
 	}

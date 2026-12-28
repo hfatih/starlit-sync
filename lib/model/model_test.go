@@ -1585,6 +1585,16 @@ func changeIgnores(t *testing.T, m *testModel, expected []string) {
 		t.Errorf("Incorrect ignores: %v != %v", ignores, expected)
 	}
 
+	// A rejected correction must leave the active rules on disk, even
+	// while the folder is paused.
+	if err := m.SetIgnores("default", []string{"!"}); err == nil {
+		t.Fatal("accepted an invalid ignore rule")
+	}
+	unchanged, _, err := m.LoadIgnores("default")
+	if err != nil || !arrEqual(unchanged, expected) {
+		t.Fatalf("invalid rule changed existing ignores: %v, %v", unchanged, err)
+	}
+
 	ignores = append(ignores, "pox")
 
 	err = m.SetIgnores("default", ignores)

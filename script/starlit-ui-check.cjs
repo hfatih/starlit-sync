@@ -201,6 +201,97 @@ let browser;
             await fileRow('nested').waitFor();await fileRow('nested').locator('button').click();await fileRow('özel [1].txt').waitFor();
             assert.ok(await page.locator('starlit-files').innerText());await closeFiles();
         });
+        await check('older simple versioning settings keep defaults and save fractional MiB exactly', async () => {
+            const url = 'config/folders/' + encodeURIComponent(sharedFolder.id);
+            const original = await api(url);
+            const legacy = structuredClone(original);
+            legacy.versioning.params = { keep: '3' };
+            try {
+                await api(url, 'PUT', legacy);
+                await page.waitForFunction(id => angular.element(document.documentElement).scope().folders[id]?.versioning.params.keep === '3', sharedFolder.id);
+                await openFiles();
+                await page.locator('#editFolder a[href="#folder-versioning"]').click();
+                const size = page.locator('#trashcanMaxSize');
+                const saveFolder = page.locator('#editFolder [ng-click="saveFolder()"]');
+                assert.equal(await size.inputValue(), '0');
+                assert.equal(await page.locator('#trashcanClean').inputValue(), '0');
+                await size.fill('-1');
+                assert.equal(await saveFolder.isDisabled(), true);
+                await size.fill('1.25');
+                assert.equal(await saveFolder.isEnabled(), true);
+                await saveFolder.click();
+                await page.locator('#editFolder').waitFor({ state: 'hidden' });
+                const { versioning } = await api(url);
+                assert.equal(versioning.params.maxSize, '1310720');
+                assert.equal(versioning.params.keep, '3');
+                assert.equal(versioning.params.cleanoutDays, '0');
+            } finally {
+                if (await page.locator('#editFolder').isVisible()) await closeFiles();
+                await api(url, 'PUT', original);
+                await page.waitForFunction(id => angular.element(document.documentElement).scope().folders[id]?.versioning.params.keep === '5', sharedFolder.id);
+            }
+        });
+        await check('failed exclusion save keeps the selection and does not submit folder changes', async () => {
+            const target = '**/rest/db/ignores?folder=' + encodeURIComponent(sharedFolder.id);
+            let configWrites = 0;
+            const countWrites = request => {
+                if (request.method() === 'PUT' && new URL(request.url()).pathname.startsWith('/rest/config')) configWrites++;
+            };
+            await openFiles();
+            await fileRow('keep.txt').locator('input').check();
+            const saveFolder = page.locator('#editFolder [ng-click="saveFolder()"]');
+            page.on('request', countWrites);
+            await page.route(target, route => route.request().method() === 'POST'
+                ? route.fulfill({ status: 500, body: 'Write failed' }) : route.continue());
+            try {
+                await saveFolder.click();
+                await page.locator('#editFolder .starlit-save-error').waitFor({ timeout: 3000 });
+                assert.equal(configWrites, 0);
+                assert.equal(await fileRow('keep.txt').locator('input').isChecked(), true);
+                assert.equal(await saveFolder.isEnabled(), true);
+            } finally {
+                page.off('request', countWrites);
+                await page.unroute(target);
+                if (await saveFolder.isVisible()) await closeFiles();
+            }
+            assert.deepEqual((await api(ignoresEndpoint)).ignore, ['!keep.txt', '*.tmp']);
+        });
+        await check('retry after a folder settings failure does not rewrite saved exclusions', async () => {
+            const url = 'config/folders/' + encodeURIComponent(sharedFolder.id);
+            const target = '**/rest/' + url;
+            const original = await api(url);
+            let ignoreWrites = 0;
+            const countIgnores = request => {
+                if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/rest/db/ignores')) ignoreWrites++;
+            };
+            await openFiles();
+            await fileRow('keep.txt').locator('input').check();
+            await page.locator('#editFolder a[href="#folder-general"]').click();
+            await page.locator('#folderLabel').fill('Retry test');
+            const saveFolder = page.locator('#editFolder [ng-click="saveFolder()"]');
+            page.on('request', countIgnores);
+            await page.route(target, route => route.request().method() === 'PUT'
+                ? route.fulfill({ status: 500, body: 'Write failed' }) : route.continue());
+            try {
+                await saveFolder.click();
+                await page.locator('#editFolder .starlit-save-error').waitFor({ timeout: 3000 });
+                assert.equal((await api(url)).label, original.label);
+                assert.ok((await api(ignoresEndpoint)).ignore.includes('/keep.txt'));
+                await page.unroute(target);
+                await saveFolder.click();
+                await page.locator('#editFolder').waitFor({ state: 'hidden' });
+                const saved = await api(url);
+                assert.equal(saved.label, 'Retry test');
+                assert.deepEqual(saved.devices, original.devices);
+                assert.equal(ignoreWrites, 1);
+            } finally {
+                page.off('request', countIgnores);
+                await page.unroute(target);
+                if (await saveFolder.isVisible()) await closeFiles();
+                await api(ignoresEndpoint, 'POST', { ignore: ['!keep.txt', '*.tmp'] });
+                await api(url, 'PUT', original);
+            }
+        });
         await check('Save persists literal exclusions and keeps existing advanced rules',async()=>{
             await openFiles();await fileRow('keep.txt').locator('input').check();
             await fileRow('nested').locator('button').click();await fileRow('özel [1].txt').locator('input').check();
@@ -262,6 +353,36 @@ let browser;
             } finally {
                 const cleaned=await api('config');cleaned.folders=cleaned.folders.filter(f=>f.id!==other.id);await api('config','PUT',cleaned);
                 await page.reload();await page.locator('.starlit-toolbar').waitFor();
+            }
+        });
+        await check('a new folder stays paused until its ignore rules are saved successfully', async () => {
+            const folderPath = path.join(home, 'pending-ignores');
+            const saveFolder = page.locator('#editFolder [ng-click="saveFolder()"]');
+            const editor = page.locator('#editFolder textarea[name="ignoresText"]');
+            await page.locator('.starlit-toolbar [ng-click="addFolder()"]').click();
+            await page.locator('#folderLabel').fill('Pending rules');
+            await page.locator('#folderPath').fill(folderPath);
+            await page.locator('#editFolder a[href="#folder-ignores"]').click();
+            await page.locator('#editFolder [ng-model="currentFolder._addIgnores"]').check();
+            await saveFolder.click();
+            await editor.fill('!');
+            const pending = (await api('config')).folders.find(f => f.label === 'Pending rules');
+            const url = 'config/folders/' + encodeURIComponent(pending.id);
+            assert.equal(pending.paused, true);
+            try {
+                await saveFolder.click();
+                await page.locator('#editFolder .starlit-save-error').waitFor({ timeout: 3000 });
+                assert.equal((await api(url)).paused, true);
+                assert.equal(await editor.inputValue(), '!');
+                assert.equal(fs.existsSync(path.join(folderPath, '.stignore')), false);
+                await editor.fill('/secrets.cfg');
+                await saveFolder.click();
+                await page.locator('#editFolder').waitFor({ state: 'hidden' });
+                assert.equal((await api(url)).paused, false);
+                assert.deepEqual((await api('db/ignores?folder=' + encodeURIComponent(pending.id))).ignore, ['/secrets.cfg']);
+            } finally {
+                if (await saveFolder.isVisible()) await closeFiles();
+                await api(url, 'DELETE');
             }
         });
         await check('file browser works behind a reverse proxy mounted at a subpath',async()=>{

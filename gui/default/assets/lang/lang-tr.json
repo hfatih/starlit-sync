@@ -652,5 +652,8 @@
     "By parent": "Üst klasörden",
     "Save the folder first, then open Files to choose excluded items.": "Önce klasörü kaydet, ardından Dosyalar sekmesinden eşitleme dışı öğeleri seç.",
     "Receive-only does not lock files on disk. You can edit them locally, but those edits are not sent to other devices.": "Yalnızca al, diskteki dosyaları kilitlemez. Burada düzenleyebilirsin; bu değişiklikler diğer cihazlara gönderilmez.",
+    "Could not save ignore patterns. Check the rules and try again.": "Dışlama kuralları kaydedilemedi. Kuralları kontrol edip tekrar dene.",
+    "Ignore patterns saved. Could not save folder settings. Try again.": "Dışlama kuralları kaydedildi. Klasör ayarları kaydedilemedi. Tekrar dene.",
+    "Could not save folder settings. Try again.": "Klasör ayarları kaydedilemedi. Tekrar dene.",
     "Name": "Ad"
 }

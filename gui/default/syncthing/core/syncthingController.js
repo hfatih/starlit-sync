@@ -114,8 +114,8 @@ angular.module('syncthing.core')
             error: null,
             disabled: false,
             originalLines: [],
-            defaultLines: [],
-            saved: false,
+            defaultLines: null,
+            saveAttempted: false,
         };
         resetRemoteNeed();
 
@@ -941,8 +941,23 @@ angular.module('syncthing.core')
         }
 
         function saveIgnores(ignores) {
+            var editor = $scope.ignores;
             return $http.post(urlbase + '/db/ignores?folder=' + encodeURIComponent($scope.currentFolder.id), {
                 ignore: ignores
+            }).then(function (response) {
+                // A successful write may still return a parse error.
+                if (response.data.error) {
+                    editor.error = response.data.error;
+                    return $q.reject(response);
+                }
+                editor.originalLines = ignores;
+                editor.error = null;
+                return response;
+            }, function (response) {
+                if (response.status === 400) {
+                    editor.error = response.data;
+                }
+                return $q.reject(response);
             });
         };
 
@@ -2365,6 +2380,8 @@ angular.module('syncthing.core')
 
         function editFolderModal(initialTab) {
             var editor = $scope.currentFolder;
+            $scope.folderSaving = false;
+            $scope.folderSaveError = '';
             initVersioningEditing();
             $scope.currentFolder._recvEnc = $scope.currentFolder.type === 'receiveencrypted';
             $scope.folderPathErrors = {};
@@ -2373,15 +2390,19 @@ angular.module('syncthing.core')
                 initialTab = "#folder-general";
             }
             $('.nav-tabs a[href="' + initialTab + '"]').tab('show');
-            $('#editFolder').one('shown.bs.tab', function (e) {
+            $('#editFolder').off('hide.bs.modal.folderSave').on('hide.bs.modal.folderSave', function (e) {
+                if ($scope.folderSaving) { e.preventDefault(); }
+            }).one('shown.bs.tab', function (e) {
                 if (e.target.attributes.href.value === "#folder-ignores") {
                     $('#folder-ignores textarea').focus();
                 }
             }).one('hidden.bs.modal', function () {
                 var p = $q.when();
                 // If the modal was closed default patterns should still apply
-                if ($scope.currentFolder._editing == "new-ignores" && !$scope.ignores.saved && $scope.ignores.defaultLines) {
-                    p = saveFolderAddIgnores($scope.currentFolder.id, true);
+                if (editor._editing == "new-ignores" && !$scope.ignores.saveAttempted && $scope.ignores.defaultLines) {
+                    p = saveIgnores($scope.ignores.defaultLines).then(function () {
+                        return restoreFolderPause(editor);
+                    }).then(refreshConfig, $scope.emitHTTPError);
                 }
                 p.then(function () {
                     if ($scope.currentFolder !== editor) { return; }
@@ -2462,25 +2483,30 @@ angular.module('syncthing.core')
                 return;
             }
 
-            $scope.currentFolder._guiVersioning.cleanupIntervalS = +currentVersioning.cleanupIntervalS;
-            $scope.currentFolder._guiVersioning.selector = currentVersioning.type;
+            var params = currentVersioning.params || {};
+            var settings = $scope.currentFolder._guiVersioning;
+            if (currentVersioning.cleanupIntervalS != null) {
+                settings.cleanupIntervalS = +currentVersioning.cleanupIntervalS;
+            }
+            settings.selector = currentVersioning.type;
 
             // Apply parameters currently in use
             switch (currentVersioning.type) {
-            case "trashcan":
-                $scope.currentFolder._guiVersioning.trashcanMaxSize = (+currentVersioning.params.maxSize || 0) / (1024 * 1024);
-                $scope.currentFolder._guiVersioning.trashcanClean = +currentVersioning.params.cleanoutDays;
-                break;
             case "simple":
-                $scope.currentFolder._guiVersioning.trashcanMaxSize = (+currentVersioning.params.maxSize || 0) / (1024 * 1024);
-                $scope.currentFolder._guiVersioning.simpleKeep = +currentVersioning.params.keep;
-                $scope.currentFolder._guiVersioning.trashcanClean = +currentVersioning.params.cleanoutDays;
+            case "trashcan":
+                settings.trashcanMaxSize = (+params.maxSize || 0) / (1024 * 1024);
+                settings.trashcanClean = +params.cleanoutDays || 0;
+                if (currentVersioning.type === 'simple' && params.keep != null) {
+                    settings.simpleKeep = +params.keep;
+                }
                 break;
             case "staggered":
-                $scope.currentFolder._guiVersioning.staggeredMaxAge = Math.floor(+currentVersioning.params.maxAge / 86400);
+                if (params.maxAge != null) {
+                    settings.staggeredMaxAge = Math.floor(+params.maxAge / 86400);
+                }
                 break;
             case "external":
-                $scope.currentFolder._guiVersioning.externalCommand = currentVersioning.params.command;
+                settings.externalCommand = params.command || "";
                 break;
             }
         };
@@ -2622,27 +2648,29 @@ angular.module('syncthing.core')
         };
 
         $scope.saveFolder = function () {
+            if ($scope.folderSaving) { return; }
+            $scope.folderSaveError = '';
             if ($scope.currentFolder._editing == "new-ignores") {
-                // On modal being hidden without clicking save, the defaults will be saved.
-                $scope.ignores.saved = true;
-                saveFolderAddIgnores($scope.currentFolder.id);
-                hideModal('#editFolder');
-                return;
+                if ($scope.ignores.disabled) { return; }
+                // Closing after a failed save must leave the new folder paused.
+                $scope.ignores.saveAttempted = true;
+                return saveFolderWithIgnores($scope.currentFolder);
             }
 
             $scope.validateXattrFilter();
             var folderCfg = angular.copy($scope.currentFolder);
-            $scope.currentSharing.selected[$scope.myID] = true;
+            var selected = angular.copy($scope.currentSharing.selected);
+            selected[$scope.myID] = true;
             var newDevices = [];
             folderCfg.devices.forEach(function (dev) {
-                if ($scope.currentSharing.selected[dev.deviceID] === true) {
+                if (selected[dev.deviceID] === true) {
                     dev.encryptionPassword = $scope.currentSharing.encryptionPasswords[dev.deviceID];
                     newDevices.push(dev);
-                    delete $scope.currentSharing.selected[dev.deviceID];
+                    delete selected[dev.deviceID];
                 };
             });
-            for (var deviceID in $scope.currentSharing.selected) {
-                if ($scope.currentSharing.selected[deviceID] === true) {
+            for (var deviceID in selected) {
+                if (selected[deviceID] === true) {
                     newDevices.push({
                         deviceID: deviceID,
                         encryptionPassword: $scope.currentSharing.encryptionPasswords[deviceID],
@@ -2650,11 +2678,11 @@ angular.module('syncthing.core')
                 }
             }
             folderCfg.devices = newDevices;
-            delete $scope.currentSharing;
 
             if (!folderCfg.versioning) {
                 folderCfg.versioning = {params: {}};
             }
+            folderCfg.versioning.params = folderCfg.versioning.params || {};
             folderCfg.versioning.type = folderCfg._guiVersioning.selector;
             if ($scope.internalVersioningEnabled()) {
                 folderCfg.versioning.cleanupIntervalS = folderCfg._guiVersioning.cleanupIntervalS;
@@ -2666,7 +2694,7 @@ angular.module('syncthing.core')
                 break;
             case "simple":
                 folderCfg.versioning.params.maxSize = '' + Math.round(folderCfg._guiVersioning.trashcanMaxSize * 1024 * 1024);
-                folderCfg.versioning.params.keep = '' + folderCfg._guiVersioning.simpleKeep,
+                folderCfg.versioning.params.keep = '' + folderCfg._guiVersioning.simpleKeep;
                 folderCfg.versioning.params.cleanoutDays = '' + folderCfg._guiVersioning.trashcanClean;
                 break;
             case "staggered":
@@ -2680,6 +2708,10 @@ angular.module('syncthing.core')
             }
             delete folderCfg._guiVersioning;
 
+            if ($scope.editingFolderExisting()) {
+                return saveFolderWithIgnores(folderCfg);
+            }
+            delete $scope.currentSharing;
             if ($scope.currentFolder._editing == "defaults") {
                 $scope.config.defaults.ignores.lines = ignoresArray();
                 $scope.config.defaults.folder = folderCfg;
@@ -2695,14 +2727,6 @@ angular.module('syncthing.core')
             }
             $scope.folders[folderCfg.id] = folderCfg;
             $scope.config.folders = folderList($scope.folders);
-
-            if ($scope.currentFolder._editing == "existing") {
-                saveFolderIgnoresExisting();
-                $scope.saveConfig().then(function () {
-                    hideModal('#editFolder');
-                });
-                return;
-            }
 
             // No ignores to be set on the new folder, save directly.
             if (!$scope.currentFolder._addIgnores) {
@@ -2757,7 +2781,33 @@ angular.module('syncthing.core')
             }
         };
 
-        function saveFolderIgnoresExisting() {
+        function saveFolderWithIgnores(folderCfg) {
+            // The two writes are independent. Only advance to the folder
+            // settings once the ignore file has been saved and parsed.
+            $scope.folderSaving = true;
+            var error = 'Could not save ignore patterns. Check the rules and try again.';
+            return $q.when(saveChangedIgnores()).then(function (response) {
+                if (response) {
+                    error = 'Ignore patterns saved. Could not save folder settings. Try again.';
+                } else {
+                    error = 'Could not save folder settings. Try again.';
+                }
+                if (folderCfg._editing === 'new-ignores') {
+                    return restoreFolderPause(folderCfg);
+                }
+                return $http.put(urlbase + '/config/folders/' + encodeURIComponent(folderCfg.id), folderCfg);
+            }).then(function () {
+                $scope.folderSaving = false;
+                delete $scope.currentSharing;
+                refreshConfig();
+                hideModal('#editFolder');
+            }, function () {
+                $scope.folderSaving = false;
+                $scope.folderSaveError = error;
+            });
+        }
+
+        function saveChangedIgnores() {
             if ($scope.ignores.disabled) {
                 return;
             }
@@ -2766,17 +2816,14 @@ angular.module('syncthing.core')
             function arrayDiffers(a, b) {
                 return !a !== !b || a.length !== b.length || a.some(function (v, i) { return v !== b[i]; });
             }
-            if (arrayDiffers(ignores, $scope.ignores.originalLines)) {
+            if ($scope.ignores.error || arrayDiffers(ignores, $scope.ignores.originalLines)) {
                 return saveIgnores(ignores);
             };
         }
 
-        function saveFolderAddIgnores(folderID, useDefault) {
-            var ignores = useDefault ? $scope.ignores.defaultLines : ignoresArray();
-            return saveIgnores(ignores).then(function () {
-                return $scope.setFolderPause(folderID, $scope.currentFolder.paused);
-            });
-        };
+        function restoreFolderPause(folder) {
+            return $http.patch(urlbase + '/config/folders/' + encodeURIComponent(folder.id), {paused: folder.paused});
+        }
 
         function ignoresArray() {
             var ignores = $scope.ignores.text.split('\n');

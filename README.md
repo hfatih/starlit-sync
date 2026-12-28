@@ -4,7 +4,9 @@
 
 A [Syncthing](https://github.com/syncthing/syncthing) fork with the soft pink Starlit theme and simpler synchronization settings. Your files move directly between your devices; no cloud account is required.
 
-Based on **Syncthing v2.1.7**. Starlit Sync and standard Syncthing can connect to each other.
+Based on [Syncthing v2.2.0](https://github.com/syncthing/syncthing/releases/tag/v2.2.0). Starlit Sync and standard Syncthing can connect to each other.
+
+**v2.2.0-starlit.1** includes four subsequent upstream fixes for Turkish filenames, relative paths, internal files and Windows ownership. The file picker skips sync metadata and temporary files. If saving exclusions fails, the editor keeps your selection and waits for a retry before saving the folder settings. Older versioning settings can be edited even when the retention period is missing.
 
 ![Starlit Sync workspace](docs/screenshots/starlit-sync.png)
 
@@ -108,7 +110,7 @@ go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
 On Linux/macOS:
 
 ```sh
-go run build.go -no-upgrade -version v2.1.7-starlit.3 build syncthing
+go run build.go -no-upgrade -version v2.2.0-starlit.1 build syncthing
 ./starlit-sync serve
 ```
 
