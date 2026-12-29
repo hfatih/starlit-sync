@@ -21,19 +21,25 @@
         <div class="review-notice" role="status" ng-if="git.busy"><span class="fas fa-spinner fa-spin"></span> <span translate>Working locally…</span></div>
         <div class="alert alert-danger" role="alert" ng-if="git.error">{{git.error}}</div>
         <div class="alert alert-info" role="status" ng-if="git.message">{{git.message | translate}}</div>
-        <div class="alert alert-warning" ng-if="git.board.pending">
+        <div class="alert alert-warning" ng-if="!git.unverified && git.board.pending">
           <p translate>An interrupted release needs recovery. Keep the release folder paused. Type its ID to restore the previous files.</p>
           <details ng-if="git.pendingItem">
             <summary>#{{git.pendingItem.id}} · {{git.pendingItem.title}} · {{git.pendingItem.files.length}} <span translate>Files</span></summary>
-            <p ng-if="git.board.pending.completed != null"><span translate>Files written before interruption</span> · {{git.board.pending.completed}} / {{git.pendingItem.files.length}}</p>
+            <p ng-if="git.board.pending.completed != null"><span translate>Files still subject to recovery</span> · {{git.board.pending.completed}} / {{git.pendingItem.files.length}}</p>
+            <p ng-if="git.board.pending.completed == null" translate>Older journal. Inspect all files before recovery.</p>
             <div ng-repeat="file in git.pendingItem.files track by file.path"><code ng-bind="file.path"></code></div>
           </details>
+          <div ng-if="git.uncertainFile">
+            <p translate>The last file operation was interrupted. Check this path for changes by other programs.</p>
+            <code ng-bind="git.uncertainFile.path"></code>
+            <label><input type="checkbox" ng-model="git.uncertain"> <span translate>I checked this file and authorize restoring its previous state.</span></label>
+          </div>
           <code>{{git.live}}</code>
           <input class="form-control" aria-label="{{'Release folder ID' | translate}}" ng-model="git.confirm">
-          <button class="btn btn-warning" ng-click="git.act('recover')" ng-disabled="!git.pendingItem || git.confirm !== git.live" translate>Recover release</button>
+          <button class="btn btn-warning" ng-click="git.act('recover')" ng-disabled="!git.pendingItem || git.confirm !== git.live || (git.uncertainFile && !git.uncertain)" translate>Recover release</button>
         </div>
 
-        <div ng-if="(git.ready() || git.canBackUp()) && !git.board.pending">
+        <div ng-if="(git.ready() || git.canBackUp()) && !git.board.pending && !git.unverified">
           <div class="review-tabs">
             <button class="btn" ng-disabled="!git.ready()" ng-class="{active: git.tab === 'compare' && git.ready()}" ng-click="git.switchTab('compare')" translate>Changes</button>
             <button class="btn" ng-disabled="!git.ready()" ng-class="{active: git.tab === 'reviews'}" ng-click="git.switchTab('reviews')"><span translate>Pull requests</span> <small>{{git.requests.length}}</small></button>

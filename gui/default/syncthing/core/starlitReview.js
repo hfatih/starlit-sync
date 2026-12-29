@@ -1,5 +1,5 @@
 // Copyright (C) 2026 The Starlit Sync Authors. MPL-2.0.
-angular.module('syncthing.core').controller('StarlitReviewController', function ($scope, $http, $translate) {
+angular.module('syncthing.core').controller('StarlitReviewController', function ($scope, $http, $translate, $timeout) {
     'use strict';
     var vm = this;
     vm.tab = 'compare';
@@ -126,7 +126,10 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
     }
     function setBoard(data) {
         vm.board = data;
+        vm.unverified = false;
+        vm.uncertain = false;
         vm.pendingItem = data.pending && data.items[data.pending.id - 1];
+        vm.uncertainFile = vm.pendingItem && data.pending.inFlight && vm.pendingItem.files[data.pending.completed];
         vm.reverts = Object.create(null);
         data.items.forEach(function (item) {
             if (item.undo && item.state !== 'closed') { vm.reverts[item.undo] = item; }
@@ -134,45 +137,95 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         vm.requests = data.items.filter(function (i) { return i.files; }).reverse();
         vm.issues = data.items.filter(function (i) { return !i.files; }).reverse();
     }
+    function connectionLost(err) {
+        return err.status <= 0 || err.status === 408 || err.status >= 500;
+    }
+    // A lost response says nothing about the outcome of a local write.
+    // Retry only a read, with a bounded delay while the listener restarts
+    // or the previous operation still holds the review lock.
+    var retry, destroyed = false;
+    function checkBoard(request, lost) {
+        var release = request.action === 'publish' || request.action === 'recover';
+        var delays = [700, 1500, 3000, 6000];
+        vm.unverified = true;
+        if (release && lost) {
+            vm.error = '';
+            vm.message = 'Checking local release status. The write will not be repeated.';
+        }
+        function current() {
+            return !destroyed && vm.test === request.test && vm.live === request.live;
+        }
+        function unavailable(err) {
+            if (!current()) { return; }
+            var busy = err.status === 409 && typeof err.data === 'string' && err.data.indexOf('Another review') === 0;
+            if (release && delays.length && (busy || connectionLost(err))) {
+                retry = $timeout(read, delays.shift());
+                return retry;
+            }
+            if (err.status === 409 && typeof err.data === 'string') { vm.error = $translate.instant(err.data.trim()); }
+            vm.message = 'Refresh to check release status before trying again.';
+        }
+        function read() {
+            if (!current()) { return; }
+            return $http.post(urlbase + '/starlit/review', {action: 'list', test: request.test, live: request.live}, {timeout: 5000}).then(function (res) {
+                if (!current()) { return; }
+                if (!res.data || !Array.isArray(res.data.items)) { return unavailable(res); }
+                setBoard(res.data);
+                vm.message = '';
+                var item = res.data.items[request.id - 1];
+                if (res.data.pending || !item) { return; }
+                vm.show(item);
+                if (request.action === 'comment' && item.history.length === request.revision) { vm.comment = request.note; }
+                if (release && lost) {
+                    var event = item.history[request.revision];
+                    if (event && event.action === 'publish' && item.commit === request.commit) {
+                        vm.message = 'Saved in the release folder. Check device sync status for delivery.';
+                    } else if (event && event.action === 'recover') {
+                        vm.message = 'Previous files restored. Check the review and sync status.';
+                    } else {
+                        vm.message = 'Check the current review and sync status before continuing.';
+                    }
+                }
+            }, unavailable);
+        }
+        return read();
+    }
     function call(action, args, done, history) {
-        if (vm.busy || !(history ? vm.canBackUp() : vm.ready())) { return; }
+        if (vm.busy || (vm.unverified && action !== 'list') || !(history ? vm.canBackUp() : vm.ready())) { return; }
         vm.busy = true;
         vm.error = vm.message = '';
         var request = angular.extend({action: action, test: vm.test}, args);
         if (!history) { request.live = vm.live; }
-        return $http.post(urlbase + '/starlit/' + (history ? 'history' : 'review'), request).then(function (res) {
-            if (!history) { setBoard(res.data); }
-            if (done) { done(res.data); }
-            if (res.data.warning) { vm.message = res.data.warning; }
-        }, function (err) {
+        function failed(err) {
             var message = typeof err.data === 'string' ? err.data.trim() : 'Could not load the review.';
             var parts = message.split(': ');
             vm.error = $translate.instant(parts.shift()) + (parts.length ? ': ' + parts.join(': ') : '');
             vm.confirm = '';
+            vm.uncertain = false;
             vm.deletes = false;
-            if (action === 'restore' && (err.status <= 0 || err.status >= 500)) {
+            if (action === 'list') {
+                vm.unverified = true;
+                vm.message = 'Refresh to check release status before trying again.';
+            }
+            if (action === 'restore' && connectionLost(err)) {
                 resetFiles();
                 vm.snapshot = vm.archive = null;
                 vm.message = 'Check the test file and refresh backup history before restoring again.';
             }
             if (!history && request.id) {
-                // A different tab can change approval or create a revert. Read
-                // the board once, without replaying a possibly completed write.
                 if (action === 'publish' || action === 'recover') { resetFiles(); }
                 vm.switchTab(vm.tab === 'issues' ? 'issues' : 'reviews');
-                return $http.post(urlbase + '/starlit/review', {action: 'list', test: request.test, live: request.live}).then(function (res) {
-                    setBoard(res.data);
-                    var item = res.data.items[request.id - 1];
-                    if (!res.data.pending && item) {
-                        vm.show(item);
-                        if (action === 'comment' && item.history.length === request.revision) { vm.comment = request.note; }
-                    }
-                }, function () {
-                    setBoard({items: []});
-                    vm.message = 'Refresh to check release status before trying again.';
-                });
+                return checkBoard(request, connectionLost(err));
             }
-        }).finally(function () { vm.busy = false; });
+        }
+        return $http.post(urlbase + '/starlit/' + (history ? 'history' : 'review'), request).then(function (res) {
+            if (!history) {
+                if (!res.data || !Array.isArray(res.data.items)) { return failed({status: 0}); }
+                setBoard(res.data);
+            }
+            if (done) { done(res.data); }
+            if (res.data.warning) { vm.message = res.data.warning; }
+        }, failed).finally(function () { vm.busy = false; });
     }
     vm.switchTab = function (tab) {
         if (vm.tab === 'history' || tab === 'history') { resetFiles(); }
@@ -193,7 +246,7 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         if (vm.ready()) { call('list'); }
     };
     vm.refresh = function () {
-        if (vm.tab === 'history') { return vm.backups('history'); }
+        if (!vm.unverified && vm.tab === 'history') { return vm.backups('history'); }
         call('list', {}, function () {
             vm.switchTab(vm.tab);
             resetFiles();
@@ -283,6 +336,8 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         if (!item) { return; }
         var commit = action === 'recover' ? vm.board.pending.next : item.commit;
         call(action, {id: item.id, commit: commit, revision: item.history.length,
+            attempt: action === 'recover' ? vm.board.pending.attempt : undefined,
+            uncertain: action === 'recover' && vm.uncertain && vm.uncertainFile ? vm.uncertainFile.path : undefined,
             note: vm.comment || '', confirm: vm.confirm || '', deletes: !!vm.deletes}, function (data) {
             if (action === 'publish' || action === 'recover') { resetFiles(); }
             vm.show(data.items[action === 'rollback' ? data.items.length - 1 : item.id - 1]);
@@ -299,12 +354,15 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
             vm.diff = vm.confirm = '';
             vm.safetyCopy = '';
             vm.deletes = false;
+            vm.uncertain = false;
             if ((vm.ready() || vm.tab === 'history') && !vm.busy) { vm.refresh(); }
         });
     }
     function keepOpen(e) { if (vm.busy) { e.preventDefault(); } }
     modal.on('show.bs.modal', clearConfirmation).on('hide.bs.modal', keepOpen);
     $scope.$on('$destroy', function () {
+        destroyed = true;
+        if (retry) { $timeout.cancel(retry); }
         modal.off('show.bs.modal', clearConfirmation).off('hide.bs.modal', keepOpen);
     });
 });

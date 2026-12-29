@@ -21,20 +21,22 @@ import (
 )
 
 type Request struct {
-	Action   string   `json:"action"`
-	Test     string   `json:"test"`
-	Live     string   `json:"live"`
-	Prefix   string   `json:"prefix"`
-	ID       int      `json:"id"`
-	Revision int      `json:"revision"`
-	Commit   string   `json:"commit"`
-	Title    string   `json:"title"`
-	Note     string   `json:"note"`
-	Issue    int      `json:"issue"`
-	Files    []Change `json:"files"`
-	Path     string   `json:"path"`
-	Confirm  string   `json:"confirm"`
-	Deletes  bool     `json:"deletes"`
+	Action    string   `json:"action"`
+	Test      string   `json:"test"`
+	Live      string   `json:"live"`
+	Prefix    string   `json:"prefix"`
+	ID        int      `json:"id"`
+	Revision  int      `json:"revision"`
+	Commit    string   `json:"commit"`
+	Title     string   `json:"title"`
+	Note      string   `json:"note"`
+	Issue     int      `json:"issue"`
+	Files     []Change `json:"files"`
+	Path      string   `json:"path"`
+	Confirm   string   `json:"confirm"`
+	Deletes   bool     `json:"deletes"`
+	Attempt   string   `json:"attempt"`
+	Uncertain string   `json:"uncertain"`
 }
 
 type Event struct {
@@ -62,17 +64,22 @@ func (p *Review) record(action, note string) {
 }
 
 type Journal struct {
-	Test   string        `json:"test,omitempty"`
-	Live   string        `json:"live,omitempty"`
-	Target string        `json:"target,omitempty"`
-	Next   string        `json:"next"`
-	ID     int           `json:"id"`
-	Modes  []os.FileMode `json:"modes"`
-	// Set after a controlled interruption, absent for a process crash.
+	Attempt string        `json:"attempt,omitempty"`
+	Source  string        `json:"source,omitempty"`
+	Test    string        `json:"test,omitempty"`
+	Live    string        `json:"live,omitempty"`
+	Target  string        `json:"target,omitempty"`
+	Next    string        `json:"next"`
+	ID      int           `json:"id"`
+	Modes   []os.FileMode `json:"modes"`
+	// The confirmed prefix still subject to rollback. Older journals may
+	// lack this boundary. InFlight covers only the file directly after it.
 	Completed *int `json:"completed,omitempty"`
+	InFlight  bool `json:"inFlight,omitempty"`
 }
 
 type Board struct {
+	Settled string    `json:"settled,omitempty"`
 	Items   []*Review `json:"items"`
 	Head    string    `json:"head,omitempty"`
 	Pending *Journal  `json:"pending,omitempty"`
@@ -88,12 +95,13 @@ type Reply struct {
 }
 
 type Service struct {
-	mu      sync.Mutex
-	History *History
-	Data    string
-	Config  config.Wrapper
-	Ready   func(string) error
-	Rehash  func(string, []string) error
+	mu            sync.Mutex
+	History       *History
+	Data          string
+	Config        config.Wrapper
+	Ready         func(string) error
+	PrepareRehash func(string, []string) error
+	Rehash        func(string, []string) error
 }
 
 func recipients(f config.FolderConfiguration) []string {
@@ -107,12 +115,14 @@ func recipients(f config.FolderConfiguration) []string {
 
 type project struct {
 	holds          *releaseHolds
+	prepareRehash  func(string, []string) error
 	rehash         func(string, []string) error
 	repo           repository
 	file           string
 	cfg            config.Wrapper
 	from, to       config.FolderConfiguration
 	source, target string
+	progressKey    string
 	*Board
 }
 
@@ -159,10 +169,6 @@ func (s *Service) project(q Request) (*project, error) {
 	if !ok || !ok2 || q.Test == q.Live || from.FilesystemType != config.FilesystemTypeBasic || to.FilesystemType != config.FilesystemTypeBasic || from.Type == config.FolderTypeReceiveEncrypted || to.Type != config.FolderTypeSendOnly {
 		return nil, errors.New("Select a test folder and a separate send-only release folder")
 	}
-	a, err := realPath(from.Filesystem().URI())
-	if err != nil {
-		return nil, err
-	}
 	b, err := realPath(to.Filesystem().URI())
 	if err != nil {
 		return nil, err
@@ -171,10 +177,21 @@ func (s *Service) project(q Request) (*project, error) {
 	if err != nil {
 		return nil, err
 	}
-	if overlaps(a, b) {
+	a, sourceErr := realPath(from.Filesystem().URI())
+	key := reviewKey(q.Test, a, q.Live, b)
+	if sourceErr != nil {
+		// Only a known pending release can be opened without its source.
+		// Never look up an unrelated archive by folder ID alone.
+		if s.History == nil || (q.Action != "list" && q.Action != "recover") {
+			return nil, sourceErr
+		}
+		key = s.History.holds.recoveryKey(q.Test, q.Live, b)
+		if key == "" {
+			return nil, sourceErr
+		}
+	} else if overlaps(a, b) {
 		return nil, errors.New("Test and release folders must not overlap")
 	}
-	key := reviewKey(q.Test, a, q.Live, b)
 	home := filepath.Join(data, "starlit-reviews")
 	if info, e := os.Lstat(home); e == nil && !info.IsDir() {
 		return nil, errors.New("Invalid Git storage directory")
@@ -189,6 +206,7 @@ func (s *Service) project(q Request) (*project, error) {
 	dir := filepath.Join(home, key)
 	p := &project{repo: repository{filepath.Join(dir, "archive.git"), binary}, file: filepath.Join(dir, "reviews.json"), cfg: s.Config, from: from, to: to, source: a, target: b, Board: &Board{Items: []*Review{}}}
 	p.rehash = s.Rehash
+	p.prepareRehash = s.PrepareRehash
 	if s.History != nil {
 		p.holds = &s.History.holds
 	}
@@ -214,20 +232,42 @@ func (s *Service) project(q Request) (*project, error) {
 			}
 		}
 	} else if errors.Is(err, os.ErrNotExist) {
+		if _, e := os.Lstat(p.progressFile()); !errors.Is(e, os.ErrNotExist) {
+			return nil, errProgress
+		}
 		err = nil
 	}
-	if err == nil && p.Pending == nil && p.holds != nil && p.holds.held(key) {
+	if err != nil {
+		return nil, err
+	}
+	if sourceErr != nil {
+		if p.Pending == nil || p.Pending.Attempt == "" || p.Pending.Test != q.Test || p.Pending.Live != q.Live ||
+			p.Pending.Target != b || !filepath.IsAbs(p.Pending.Source) || overlaps(p.Pending.Source, b) ||
+			reviewKey(q.Test, p.Pending.Source, q.Live, b) != key {
+			return nil, sourceErr
+		}
+		p.source = p.Pending.Source
+	}
+	if p.Pending != nil && p.Pending.Attempt != "" {
+		if err := p.readProgress(); err != nil {
+			return nil, err
+		}
+	} else if p.Pending != nil {
+		if _, e := os.Lstat(p.progressFile()); !errors.Is(e, os.ErrNotExist) || p.Pending.InFlight || p.Pending.Source != "" {
+			return nil, errProgress
+		}
+	}
+	if p.Pending == nil && unresolvedCursor(p.progressFile(), p.Settled) {
+		return nil, errProgress
+	}
+	if p.Pending == nil && p.holds != nil && p.holds.held(key) {
 		return nil, errors.New("Recovery journal is unavailable. Keep the release folder paused.")
 	}
-	return p, err
+	return p, nil
 }
 
-func (p *project) save() error {
-	payload, err := json.Marshal(p.Board)
-	if err != nil {
-		return err
-	}
-	f, err := osutil.CreateAtomic(p.file)
+func saveReviewFile(path string, payload []byte) error {
+	f, err := osutil.CreateAtomic(path)
 	if err != nil {
 		return err
 	}
@@ -235,13 +275,24 @@ func (p *project) save() error {
 		f.Close()
 		return err
 	}
-	if err = f.Close(); err != nil {
+	if err = f.CloseSynced(); err != nil {
 		// AtomicWriter can report a permission error after the rename.
 		// Rolling back an already-committed board would split it from Git.
-		actual, readErr := os.ReadFile(p.file)
+		actual, readErr := os.ReadFile(path)
 		if readErr != nil || !bytes.Equal(actual, payload) {
 			return err
 		}
+	}
+	return nil
+}
+
+func (p *project) save() error {
+	payload, err := json.Marshal(p.Board)
+	if err != nil {
+		return err
+	}
+	if err = saveReviewFile(p.file, payload); err != nil {
+		return err
 	}
 	if p.holds != nil {
 		var pair heldPair
@@ -260,20 +311,6 @@ func (p *project) get(id int) *Review {
 	return p.Items[id-1]
 }
 
-// The general atomic writer syncs on a best-effort basis. Journal durability
-// is a prerequisite for touching the release files, so surface flush errors.
-func (p *project) syncJournal() error {
-	f, err := os.OpenFile(p.file, os.O_RDWR, 0)
-	if err != nil {
-		return err
-	}
-	err = f.Sync()
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	return err
-}
-
 func (p *project) open() (pair, error) {
 	a, err := openFolder(p.from, p.source)
 	if err != nil {
@@ -287,7 +324,16 @@ func (p *project) open() (pair, error) {
 	return pair{a, b}, nil
 }
 
-func (v pair) close() { v.test.root.Close(); v.live.root.Close() }
+func (v pair) close() {
+	if v.test.root != nil {
+		v.test.root.Close()
+	}
+	v.live.root.Close()
+}
+
+func (v pair) batchAllowed(path string) bool {
+	return v.live.allowed(path) && (v.test.root == nil || v.test.allowed(path))
+}
 
 func (s *Service) Run(ctx context.Context, q Request) (Reply, error) {
 	if !s.mu.TryLock() {
@@ -343,6 +389,9 @@ func (s *Service) Run(ctx context.Context, q Request) (Reply, error) {
 	if q.Action == "recover" {
 		if p.Pending == nil || q.ID != p.Pending.ID || q.Confirm != q.Live {
 			return res, errors.New("Confirm the interrupted release folder")
+		}
+		if q.Attempt != p.Pending.Attempt || q.Uncertain != p.uncertainPath() {
+			return res, errors.New("Review changed. Refresh and inspect it again.")
 		}
 		res.Warning, err = p.recover(ctx, nil)
 		return res, err

@@ -182,7 +182,9 @@ func (f folder) readInto(path string, limit int64, buf []byte, keep bool) ([]byt
 	return data, digest, info.Size(), nil
 }
 
-func stale(path string) error { return fmt.Errorf("File changed. Compare again: %s", path) }
+var errFileChanged = errors.New("File changed. Compare again")
+
+func stale(path string) error { return fmt.Errorf("%w: %s", errFileChanged, path) }
 
 func (p pair) compare(ctx context.Context, prefix string) ([]Change, error) {
 	if prefix == "" {
@@ -311,6 +313,12 @@ func (p pair) selectFiles(files []Change) ([]contents, error) {
 
 // Replace via a reserved Syncthing temporary file in the same directory.
 func (f folder) replace(path, expected, digest string, data []byte, mode os.FileMode) error {
+	return f.replaceWithIntent(path, expected, digest, data, mode, nil)
+}
+
+// Persist the intent after staging, but before the last content check so
+// flushing the journal doesn't widen the check-to-replace interval.
+func (f folder) replaceWithIntent(path, expected, digest string, data []byte, mode os.FileMode, begin func() error) error {
 	_, actual, _, err := f.read(path, maxBatch, false)
 	if err != nil {
 		return err
@@ -329,6 +337,11 @@ func (f folder) replace(path, expected, digest string, data []byte, mode os.File
 		}
 		if err = f.root.Remove(tmp); err != nil {
 			return err
+		}
+		if begin != nil {
+			if err = begin(); err != nil {
+				return err
+			}
 		}
 		if _, current, _, e := f.read(path, maxBatch, false); e != nil || current != expected {
 			return stale(path)
@@ -358,6 +371,11 @@ func (f folder) replace(path, expected, digest string, data []byte, mode os.File
 	}
 	if err != nil {
 		return err
+	}
+	if begin != nil {
+		if err = begin(); err != nil {
+			return err
+		}
 	}
 	_, actual, _, err = f.read(path, maxBatch, false)
 	if err != nil {

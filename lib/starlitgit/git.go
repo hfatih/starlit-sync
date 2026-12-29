@@ -36,6 +36,7 @@ func (g repository) run(ctx context.Context, input []byte, args ...string) ([]by
 
 func (g repository) command(ctx context.Context, input io.Reader, args ...string) *exec.Cmd {
 	opts := []string{"--no-pager", "-c", "core.hooksPath=" + filepath.Join(g.dir, "disabled-hooks"),
+		"-c", "core.fsync=committed,pack-metadata", "-c", "core.fsyncMethod=fsync",
 		"-c", "core.longpaths=true", "-c", "gc.auto=0", "-c", "core.quotePath=false"}
 	cmd := exec.CommandContext(ctx, g.binary, append(opts, args...)...)
 	cmd.Dir = g.dir

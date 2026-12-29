@@ -1431,9 +1431,15 @@ func (f *folder) forceRescan(ctx context.Context, paths []string) error {
 	if len(paths) == 0 {
 		return nil
 	}
+	if err := markForRescan(f.db, f.folderID, paths); err != nil {
+		return err
+	}
+	return f.scanSubdirs(ctx, paths)
+}
 
+func markForRescan(database db.DB, id string, paths []string) error {
 	batch := NewFileInfoBatch(func(fs []protocol.FileInfo) error {
-		return f.db.Update(f.folderID, protocol.LocalDeviceID, fs)
+		return database.Update(id, protocol.LocalDeviceID, fs)
 	})
 
 	for _, path := range paths {
@@ -1441,22 +1447,18 @@ func (f *folder) forceRescan(ctx context.Context, paths []string) error {
 			return err
 		}
 
-		fi, ok, err := f.db.GetDeviceFile(f.folderID, protocol.LocalDeviceID, path)
+		fi, ok, err := database.GetDeviceFile(id, protocol.LocalDeviceID, path)
 		if err != nil {
 			return err
 		}
-		if !ok || fi.IsDeleted() || fi.IsDirectory() || fi.IsSymlink() {
+		if !ok || fi.IsDeleted() || fi.IsDirectory() || fi.IsSymlink() || fi.MustRescan() {
 			continue
 		}
 		fi.SetMustRescan()
 		batch.Append(fi)
 	}
 
-	if err := batch.Flush(); err != nil {
-		return err
-	}
-
-	return f.scanSubdirs(ctx, paths)
+	return batch.Flush()
 }
 
 // The exists function is expected to return true for all known paths

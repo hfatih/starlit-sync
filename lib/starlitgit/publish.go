@@ -3,6 +3,7 @@ package starlitgit
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -195,12 +196,13 @@ func (p *project) publish(ctx context.Context, item *Review, ready func(string) 
 	if err = p.pause(true); err != nil {
 		return "", err
 	}
-	// Never resume automatically if there is an unresolved partial write.
-	if err = p.guarded(func() error { return p.apply(ctx, item, data, next) }); err != nil {
+	// Once the destination is paused, losing the HTTP client must not kill
+	// Git halfway through an update. Keep a bounded local deadline.
+	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+	defer cancel()
+	if err = p.guarded(func() error { return p.apply(finish, item, data, next) }); err != nil {
 		if p.Pending != nil {
-			finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
-			defer cancel()
-			warning, e := p.recover(finish, data)
+			warning, e := p.recover(ctx, data)
 			if e != nil {
 				return "", fmt.Errorf("Release interrupted. Keep the folder paused until recovery: %w", e)
 			}
@@ -225,15 +227,19 @@ func (p *project) resume(item *Review, recovered bool) string {
 		return "Files saved. Check the release folder and resume sync manually."
 	}
 	if p.rehash != nil {
-		paths := make([]string, len(item.Files))
-		for i, c := range item.Files {
-			paths[i] = c.Path
-		}
-		if err := p.rehash(p.to.ID, paths); err != nil {
+		if err := p.rehash(p.to.ID, item.paths()); err != nil {
 			return "Local changes saved. Check the release folder and rescan before continuing."
 		}
 	}
 	return ""
+}
+
+func (r *Review) paths() []string {
+	paths := make([]string, len(r.Files))
+	for i, c := range r.Files {
+		paths[i] = c.Path
+	}
+	return paths
 }
 
 func (p *project) apply(ctx context.Context, item *Review, data []contents, next string) error {
@@ -249,32 +255,40 @@ func (p *project) apply(ctx context.Context, item *Review, data []contents, next
 	if err = p.verifyHead(ctx); err != nil {
 		return err
 	}
-	p.Pending = &Journal{Test: p.from.ID, Live: p.to.ID, Target: p.target, ID: item.ID, Modes: modes, Next: next}
-	if err = p.save(); err != nil {
+	if info, e := os.Lstat(p.progressFile()); !errors.Is(e, os.ErrNotExist) && (e != nil || !info.Mode().IsRegular()) {
+		return errProgress
+	}
+	p.Pending = &Journal{Attempt: rand.Text(), Source: p.source, Test: p.from.ID, Live: p.to.ID, Target: p.target, ID: item.ID, Modes: modes, Next: next}
+	// Install the empty cursor before the board points to it. Neither file
+	// can authorize any release writes on its own.
+	if err = p.bindProgress(); err == nil {
+		err = p.markProgress(0, false)
+	}
+	if err == nil {
+		err = p.save()
+	}
+	if err != nil {
 		p.Pending = nil
 		return err
 	}
-	completed := 0
-	p.Pending.Completed = &completed
-	if err = p.syncJournal(); err != nil {
-		return errors.New("Could not flush the recovery journal. No release files were written.")
-	}
 	for i, c := range item.Files {
 		if err = ctx.Err(); err != nil {
-			break
+			return err
 		}
-		if err = v.live.replace(c.Path, c.Before, c.After, data[i].after, modes[i]); err != nil {
-			break
+		begin := func() error { return p.markProgress(i, true) }
+		if err = v.live.replaceWithIntent(c.Path, c.Before, c.After, data[i].after, modes[i], begin); err != nil {
+			// A failed final content check or exclusive creation is definitive.
+			// Do not let recovery claim an identical file created by someone else.
+			if p.Pending.InFlight && errors.Is(err, errFileChanged) {
+				if e := p.markProgress(i, false); e != nil {
+					return e
+				}
+			}
+			return err
 		}
-		completed++
-	}
-	if err != nil {
-		// Save the known write boundary once on failure, not once per file.
-		// Automatic recovery also has the in-memory boundary on a disk error.
-		if saveErr := p.save(); saveErr != nil {
-			return fmt.Errorf("Could not save recovery progress: %w", saveErr)
+		if err = p.markProgress(i+1, false); err != nil {
+			return err
 		}
-		return err
 	}
 	if err = p.verifyBatch(ctx, item, true); err != nil {
 		return err
@@ -288,6 +302,8 @@ func (p *project) apply(ctx context.Context, item *Review, data []contents, next
 	}
 	pending := p.Pending
 	oldHead := p.Head
+	oldSettled := p.Settled
+	p.Settled = p.progressKey
 	p.Head = next
 	p.Pending = nil
 	item.Release = next
@@ -304,19 +320,31 @@ func (p *project) apply(ctx context.Context, item *Review, data []contents, next
 	if err = p.save(); err != nil {
 		p.Pending = pending
 		p.Head = oldHead
+		p.Settled = oldSettled
 		item.Release = ""
 		item.DeletedModes = nil
 		item.State = "approved"
 		item.History = item.History[:len(item.History)-1]
 		return err
 	}
+	_ = os.Remove(p.progressFile())
 	return nil
+}
+
+// A bound recovery reads only the local snapshot and the release folder.
+// Legacy journals and publications still require both original folders.
+func (p *project) openBatch(publishing bool) (pair, error) {
+	if publishing || p.Pending.Attempt == "" {
+		return p.open()
+	}
+	live, err := openFolder(p.to, p.target)
+	return pair{live: live}, err
 }
 
 // Reopen to catch changes to the folder targets and ignore rules made while
 // the batch was being written. Do not clear the journal on a mismatch.
 func (p *project) verifyBatch(ctx context.Context, item *Review, publishing bool) error {
-	v, err := p.open()
+	v, err := p.openBatch(publishing)
 	if err != nil {
 		return err
 	}
@@ -326,7 +354,7 @@ func (p *project) verifyBatch(ctx context.Context, item *Review, publishing bool
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !v.allowed(c.Path) || (publishing && item.Undo == 0 && !c.matchesSource(v.test, scratch)) {
+		if !v.batchAllowed(c.Path) || (publishing && item.Undo == 0 && !c.matchesSource(v.test, scratch)) {
 			return stale(c.Path)
 		}
 		want := c.Before
@@ -338,7 +366,12 @@ func (p *project) verifyBatch(ctx context.Context, item *Review, publishing bool
 		}
 	}
 	if publishing {
-		return v.checkConflicts(ctx, item)
+		if err := v.checkConflicts(ctx, item); err != nil {
+			return err
+		}
+	}
+	if p.prepareRehash != nil {
+		return p.prepareRehash(p.to.ID, item.paths())
 	}
 	return nil
 }
@@ -346,7 +379,12 @@ func (p *project) verifyBatch(ctx context.Context, item *Review, publishing bool
 // Restore only known before/after states. Never overwrite a third-party edit.
 func (p *project) recover(ctx context.Context, data []contents) (string, error) {
 	item := p.get(p.Pending.ID)
-	if err := p.guarded(func() error { return p.restore(ctx, data) }); err != nil {
+	if data == nil && ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+	defer cancel()
+	if err := p.guarded(func() error { return p.restore(finish, data) }); err != nil {
 		return "", err
 	}
 	return p.resume(item, true), nil
@@ -370,6 +408,11 @@ func (p *project) restore(ctx context.Context, data []contents) error {
 		if completed < 0 || completed > len(item.Files) {
 			return errors.New("Incomplete recovery journal")
 		}
+		// Only an explicit recovery request confirmed the uncertain path.
+		// Never undo an unconfirmed creation during automatic rollback.
+		if data == nil && p.Pending.Attempt != "" && p.Pending.InFlight {
+			completed++
+		}
 	}
 	// A crash may have advanced the branch before the board was saved.
 	head, err := p.releaseHead(ctx)
@@ -379,7 +422,7 @@ func (p *project) restore(ctx context.Context, data []contents) error {
 	if head != p.Head && head != p.Pending.Next {
 		return errors.New("Release history changed. Keep the release folder paused.")
 	}
-	v, err := p.open()
+	v, err := p.openBatch(false)
 	if err != nil {
 		return err
 	}
@@ -405,7 +448,7 @@ func (p *project) restore(ctx context.Context, data []contents) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !v.allowed(c.Path) {
+		if !v.batchAllowed(c.Path) {
 			return stale(c.Path)
 		}
 		_, actual, _, e := v.live.readInto(c.Path, maxBatch, scratch, false)
@@ -420,12 +463,23 @@ func (p *project) restore(ctx context.Context, data []contents) error {
 			return stale(c.Path)
 		}
 	}
-	for _, i := range revert {
+	// Shrink the eligible prefix after each rollback. A second interruption
+	// cannot make an already restored path eligible for another write.
+	for _, i := range slices.Backward(revert) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		c := item.Files[i]
-		if err = v.live.replace(c.Path, c.After, c.Before, data[i].before, p.Pending.Modes[i]); err != nil {
+		begin := func() error { return p.markProgress(i, true) }
+		if err = v.live.replaceWithIntent(c.Path, c.After, c.Before, data[i].before, p.Pending.Modes[i], begin); err != nil {
+			return err
+		}
+		if err = p.markProgress(i, false); err != nil {
+			return err
+		}
+	}
+	if p.Pending.Attempt != "" && (*p.Pending.Completed != 0 || p.Pending.InFlight) {
+		if err = p.markProgress(0, false); err != nil {
 			return err
 		}
 	}
@@ -445,8 +499,21 @@ func (p *project) restore(ctx context.Context, data []contents) error {
 	if err = p.verifyHead(ctx); err != nil {
 		return err
 	}
+	pending := p.Pending
+	oldSettled := p.Settled
+	p.Settled = p.progressKey
 	p.Pending = nil
 	item.State = "open"
 	item.record("recover", "")
-	return p.save()
+	if err := p.save(); err != nil {
+		p.Pending = pending
+		p.Settled = oldSettled
+		item.State = "approved"
+		item.History = item.History[:len(item.History)-1]
+		return err
+	}
+	if pending.Attempt != "" {
+		_ = os.Remove(p.progressFile())
+	}
+	return nil
 }

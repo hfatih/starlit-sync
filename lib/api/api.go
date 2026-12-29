@@ -81,6 +81,7 @@ type service struct {
 	statics              *staticsServer
 	model                model.Model
 	history              *starlitgit.History
+	reviewHandler        http.HandlerFunc
 	starlitWrites        sync.Mutex
 	eventSubs            map[events.EventType]events.BufferedSubscription
 	eventSubsMut         sync.Mutex
@@ -113,7 +114,7 @@ type Service interface {
 }
 
 func New(id protocol.DeviceID, cfg config.Wrapper, assetDir, tlsDefaultCommonName string, m model.Model, defaultSub, diskSub events.BufferedSubscription, evLogger events.Logger, discoverer discover.Manager, connectionsService connections.Service, urService *ur.Service, fss model.FolderSummaryService, errors, systemLog slogutil.Recorder, noUpgrade bool, miscDB *db.Typed, history *starlitgit.History) Service {
-	return &service{
+	s := &service{
 		id:      id,
 		cfg:     cfg,
 		statics: newStaticsServer(cfg.GUI().Theme, assetDir),
@@ -138,6 +139,10 @@ func New(id protocol.DeviceID, cfg config.Wrapper, assetDir, tlsDefaultCommonNam
 		miscDB:               miscDB,
 		shutdownTimeout:      100 * time.Millisecond,
 	}
+	// A local write can outlive the HTTP listener. Keep the board mutex
+	// across restarts so status reads cannot see an intermediate state.
+	s.reviewHandler = s.starlitReviewHandler()
+	return s
 }
 
 func (s *service) WaitForStart() error {
@@ -271,7 +276,7 @@ func (s *service) Serve(ctx context.Context) error {
 	restMux.HandlerFunc(http.MethodGet, "/rest/db/localchanged", s.getDBLocalChanged)         // folder [perpage] [page]
 	restMux.HandlerFunc(http.MethodGet, "/rest/db/status", s.getDBStatus)                     // folder
 	restMux.HandlerFunc(http.MethodGet, "/rest/starlit/files", s.getStarlitFiles)             // folder [prefix]
-	restMux.HandlerFunc(http.MethodPost, "/rest/starlit/review", s.starlitReviewHandler())
+	restMux.HandlerFunc(http.MethodPost, "/rest/starlit/review", s.reviewHandler)
 	restMux.HandlerFunc(http.MethodGet, "/rest/db/browse", s.getDBBrowse)                   // folder [prefix] [dirsonly] [levels]
 	restMux.HandlerFunc(http.MethodGet, "/rest/folder/versions", s.getFolderVersions)       // folder
 	restMux.HandlerFunc(http.MethodGet, "/rest/folder/errors", s.getFolderErrors)           // folder [perpage] [page]

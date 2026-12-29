@@ -76,6 +76,16 @@ func (w *AtomicWriter) Write(bs []byte) (int, error) {
 // Close closes the temporary file and renames it to the final path. It is
 // invalid to call Write() or Close() after Close().
 func (w *AtomicWriter) Close() error {
+	return w.close(false)
+}
+
+// CloseSynced requires a successful file sync before installing the new
+// contents. Directory syncing remains best effort on unsupported platforms.
+func (w *AtomicWriter) CloseSynced() error {
+	return w.close(true)
+}
+
+func (w *AtomicWriter) close(requireSync bool) error {
 	if w.err != nil {
 		return w.err
 	}
@@ -83,8 +93,11 @@ func (w *AtomicWriter) Close() error {
 	// Try to not leave temp file around, but ignore error.
 	defer w.fs.Remove(w.next.Name())
 
-	// sync() isn't supported everywhere, our best effort will suffice.
-	_ = w.next.Sync()
+	if err := w.next.Sync(); err != nil && requireSync {
+		w.err = err
+		w.next.Close()
+		return err
+	}
 
 	if err := w.next.Close(); err != nil {
 		w.err = err

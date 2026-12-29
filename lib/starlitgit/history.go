@@ -105,7 +105,7 @@ func (a *archive) enable() error {
 	}
 	// AtomicWriter reports any write failure on Close.
 	w.Write([]byte(enabledMarker))
-	return w.Close()
+	return w.CloseSynced()
 }
 
 func (h *History) prepare(a *archive) error {

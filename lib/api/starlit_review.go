@@ -31,6 +31,7 @@ func (s *service) starlitReady(id string) error {
 
 type localGitSync interface {
 	ApplyLocalChange(context.Context, string, string, func() error) (bool, error)
+	PrepareLocalRehash(string, []string) error
 	RehashLocalChanges(string, []string) error
 }
 
@@ -58,6 +59,7 @@ func (s *service) starlitHistory(ctx context.Context, q starlitgit.HistoryReques
 func (s *service) starlitReviewHandler() http.HandlerFunc {
 	reviews := starlitgit.Service{Data: locations.GetBaseDir(locations.DataBaseDir), Config: s.cfg, History: s.history, Ready: s.starlitReady}
 	if syncer, ok := s.model.(localGitSync); ok {
+		reviews.PrepareRehash = syncer.PrepareLocalRehash
 		reviews.Rehash = syncer.RehashLocalChanges
 	}
 	return localGitHandler(s, reviews.Run, func(q starlitgit.Request) bool {

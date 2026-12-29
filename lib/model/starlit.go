@@ -4,6 +4,8 @@ package model
 import (
 	"context"
 	"errors"
+
+	"github.com/syncthing/syncthing/lib/config"
 )
 
 // ApplyLocalChange serializes a restore and the following rehash with pulls,
@@ -57,6 +59,17 @@ func (f *folder) applyLocalChange(ctx context.Context, path string, change func(
 		err := <-req.err
 		return written, err
 	}
+}
+
+// PrepareLocalRehash persists the existing file invalidations before the
+// release journal is cleared. The initial scan can then detect same-size
+// edits even if the process dies before the new runner picks up its queue.
+func (m *model) PrepareLocalRehash(id string, paths []string) error {
+	f, ok := m.cfg.Folder(id)
+	if !ok || !f.Paused || f.Type != config.FolderTypeSendOnly {
+		return errors.New("Release folder configuration changed")
+	}
+	return markForRescan(m.sdb, id, paths)
 }
 
 // RehashLocalChanges schedules the verified release paths on the new runner

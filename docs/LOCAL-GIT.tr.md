@@ -68,7 +68,15 @@ Testte `server.cfg` içinde yan yana beş ayar değişti. Bir de `bekle.lua` dü
 
 ## Geri alma ve yarım kalan işlemler
 
-Starlit yazmadan önce Git’teki gönderimin onaylanan PR’ye ve önceki gönderime bağlı olduğunu, Git içeriğini ve kurtarma kaydının diske yazıldığını kontrol eder. Kontrollü bir kesintide kaydedilebildiyse tamamlanan dosya sayısı görünür. Bu sayıdan sonraki bir dosya beklenmedik biçimde değişmişse kurtarma durur. Ani kapanmada bu sayı bulunmayabilir. Bu durumda dosyalar Git’teki önceki ve önerilen içeriklerle karşılaştırılır. Başka bir programın aynı içeriği yazıp yazmadığı bu karşılaştırmadan anlaşılamaz.
+**Tarayıcının bağlantısı koparsa** gönderimi tekrarlama. Gönderim klasörü duraklatıldıktan sonra yerel işlem kendi beş dakikalık süresiyle devam eder. Kurtarma için ayrı bir beş dakikalık süre vardır. Arayüz yanıtı alamazsa yalnızca durumu sorgular. Sonuç alınamazsa bağlantı geldiğinde **Yenile** ile güncel PR’yi kontrol et. Gönderim klasörüne yazılması, uzaktaki sunucunun tüm dosyaları aldığı anlamına gelmez. Alıcı cihazın eşitleme durumunu ayrıca kontrol et.
+
+**Uygulama kapanırsa** aynı test ve gönderim klasörlerini seç. Gönderim klasörünü duraklatılmış tut. Starlit, Git’teki gönderimin onaylanan PR’ye ve önceki gönderime bağlı olduğunu, kurtarma kaydını ve dosyaların içeriklerini kontrol eder. Yeni gönderimlerde `release-progress` dosyası her değişikliğin öncesinde ve sonrasında güncellenir. Bu kaydı `reviews.json` ve `archive.git` ile birlikte koru. Eksik veya uyuşmayan bir kaydı silerek kilidi kaldırma.
+
+1. **Önceki dosyaları kurtar** işlemi son dosyadan başlar. Kapsamdaki dosya sayısı her başarılı geri alma adımında azalır. Tekrar kapanırsa aynı incelemeyi açıp durumu yeniden kontrol et.
+2. Kapanma tam bir dosya işlemi sırasında olduysa o dosyanın yolu ayrıca görünür. Örneğin `server.cfg` dosyasını başka bir programın düzenlemediğini doğrulamadan kutuyu işaretleme. Aynı içeriği hangi programın yazdığı anlaşılamaz. Git’teki iki sürümden de farklı bir içerikle karşılaşılırsa kurtarma durur.
+3. Test diski çevrimdışıyken yeni kayıtlarla kurtarma yapılabilmesi için klasör kimlikleri ve özgün hedef tek bir bekleyen gönderimle eşleşmeli, yerel Git arşivi ve gönderim klasörü erişilebilir olmalıdır. Eski kayıtlarda yazılan dosya sayısı bulunmayabilir. Bu durumda tüm dosyaları incele.
+
+Starlit kaydı kapatmadan önce Syncthing’in dizininde bulunan ilgili dosyaları yeniden taranacak şekilde işaretler. Diskin yazma isteklerini gerçekten saklaması donanıma ve dosya sistemine bağlıdır. Ayrı yedeklerini koru.
 
 Yeni kurtarma kayıtları gönderim klasörünün gerçek yolunu da tutar. Starlit yeniden başlarken aynı yolun yanı sıra onun alt veya üst dizinlerini paylaşan klasörleri de duraklatır. Böyle bir paylaşım varsa eşitlemeyi başlatmadan önce örtüşmeyi gider. Kurtarma tamamlandığında diğer paylaşımlar kendiliğinden açılmaz. Başka bir Syncthing kurulumu ya da harici bir düzenleyici bu kilide dahil değildir.
 

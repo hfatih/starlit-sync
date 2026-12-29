@@ -36,6 +36,23 @@ func (r *releaseHolds) held(key string) bool {
 	return held
 }
 
+// An offline test volume cannot resolve its canonical path. Require one
+// unambiguous hold and let project verify the original paths against its key.
+func (r *releaseHolds) recoveryKey(test, live, target string) string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var found string
+	for key, pair := range r.pairs {
+		if pair == (heldPair{test, live, target}) {
+			if found != "" {
+				return ""
+			}
+			found = key
+		}
+	}
+	return found
+}
+
 func (r *releaseHolds) String() string                                     { return "local Git recovery" }
 func (r *releaseHolds) CommitConfiguration(_, _ config.Configuration) bool { return true }
 
@@ -81,7 +98,12 @@ func legacyPair(key string, folders map[string]config.FolderConfiguration) heldP
 	paths := make(map[string]string)
 	for id, f := range folders {
 		if f.FilesystemType == config.FilesystemTypeBasic {
-			if path, err := realPath(f.Filesystem().URI()); err == nil {
+			root := f.Filesystem().URI()
+			if path, err := realPath(root); err == nil {
+				paths[id] = path
+			} else if path, err := filepath.Abs(root); err == nil {
+				// An offline plain volume can still identify the pair by its
+				// exact directory key. This fallback only adds a pause.
 				paths[id] = path
 			}
 		}
@@ -122,9 +144,12 @@ func (h *History) ProtectReleases() error {
 		name := filepath.Join(home, key, "reviews.json")
 		info, err := os.Lstat(name)
 		if errors.Is(err, os.ErrNotExist) {
-			continue
+			if _, e := os.Lstat(filepath.Join(home, key, progressName)); errors.Is(e, os.ErrNotExist) {
+				continue
+			}
 		}
 		var board struct {
+			Settled string     `json:"settled"`
 			Pending *Journal   `json:"pending"`
 			Items   []struct{} `json:"items"`
 		}
@@ -138,7 +163,10 @@ func (h *History) ProtectReleases() error {
 		if err != nil || json.Unmarshal(raw, &board) != nil || board.Items == nil {
 			slog.Warn("Unreadable local review board. Check paused releases.", "board", key)
 		} else if board.Pending == nil {
-			continue
+			if !unresolvedCursor(filepath.Join(home, key, progressName), board.Settled) {
+				continue
+			}
+			slog.Warn("Unresolved release progress. Check paused releases.", "board", key)
 		} else {
 			pair = heldPair{board.Pending.Test, board.Pending.Live, board.Pending.Target}
 		}
