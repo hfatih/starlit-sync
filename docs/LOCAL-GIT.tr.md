@@ -36,6 +36,10 @@ Bir `.cfg` değişiklik bloğunda Starlit önce ayar adlarını karşılaştır�
 
 Gönderim, kesintiye uğramış gönderimi kurtarma ve test klasörüne geri yükleme işlemlerinden aynı anda yalnızca biri çalışır. İşlem sürerken klasör ayarları değişirse dosyaları yeniden karşılaştır.
 
+Test klasörüne geri yüklemeden önce eşitlemenin bitmesini bekle. Starlit geri yüklenen dosya için Syncthing taraması ister. Dosya geri yüklendiği hâlde tarama başarısız olursa test klasörünü yeniden tara. Geri yükleme işlemini tekrarlaman gerekmez.
+
+Dışlama kuralları başka bir yerde değiştiyse kendi düzenlemelerini kopyala, klasör ayarlarını yeniden aç ve son kurallarla birleştir. Yedek hazırlanırken dışlamalar değiştiyse kuralları kontrol edip **Şimdi yedekle** düğmesine bas.
+
 Testte `server.cfg` içinde yan yana beş ayar değişti. Bir de `bekle.lua` düzenlendi. Şimdilik yalnızca `port 3010` satırını `port 3020` olarak yayımlamak istiyorsun.
 
 1. **Yerel Git** ekranında test ile gönderim klasörlerini seç. **Klasörleri karşılaştır** düğmesine bas. Büyük ağaçlar için `resources/cars` gibi bir alt klasör seçebilirsin.
@@ -46,6 +50,8 @@ Testte `server.cfg` içinde yan yana beş ayar değişti. Bir de `bekle.lua` dü
 6. **Aktarıldı** yerel gönderim klasörünün doğrulandığını gösterir. Karşı cihazın çevrimiçi olduğunu ve eşitlemenin tamamlandığını Starlit’in cihaz panelinden kontrol et. Syncthing dosyaları ayrı ayrı iletir. Sunucuyu yeniden başlatma veya çok dosyalı değişiklikleri tek anda etkinleştirme bu işlemin parçası değildir.
 
 ## Geri alma ve yarım kalan işlemler
+
+Kurtarma öncesinde alıcı cihazların ilk gönderimdeki cihazlarla aynı olduğunu kontrol et. Git dalı veya dosyalardan biri beklenmedik biçimde değişmişse Starlit kurtarmaya başlamaz. Sorun çözülene kadar gönderim klasörünü duraklatılmış tut.
 
 - **Geri alma isteği aç**, önceki içerik için yeni bir PR oluşturur. Onay ve gönderim aynı şekilde yapılır. Test dosyasına dokunulmaz. Gönderim klasöründeki dosya sonradan değiştiyse geri alma durur.
 - Starlit yazım sırasında gönderim klasörünü duraklatır, değişiklikleri dosya başına geçici dosyayla uygular, içerikleri yeniden doğrular ve eşitlemeyi sürdürür. Hata durumunda önceki içerikleri geri yüklemeyi dener.

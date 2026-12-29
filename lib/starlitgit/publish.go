@@ -66,21 +66,20 @@ func (p *project) pause(want bool) error {
 	return p.cfg.Save()
 }
 
+func (c Change) matchesSource(f folder) bool {
+	expected := c.After
+	if len(c.Lines) > 0 {
+		expected = c.Source
+	}
+	_, actual, _, err := f.read(c.Path, maxBatch, false)
+	return err == nil && actual == expected
+}
+
 func (p *project) check(item *Review, v pair) ([]os.FileMode, error) {
 	modes := make([]os.FileMode, len(item.Files))
 	for i, c := range item.Files {
-		if !v.allowed(c.Path) {
+		if !v.allowed(c.Path) || (item.Undo == 0 && !c.matchesSource(v.test)) {
 			return nil, stale(c.Path)
-		}
-		if item.Undo == 0 {
-			expected := c.After
-			if len(c.Lines) > 0 {
-				expected = c.Source
-			}
-			_, digest, _, err := v.test.read(c.Path, maxBatch, false)
-			if err != nil || digest != expected {
-				return nil, stale(c.Path)
-			}
 		}
 		_, digest, _, err := v.live.read(c.Path, maxBatch, false)
 		if err != nil || digest != c.Before {
@@ -159,11 +158,8 @@ func (p *project) apply(ctx context.Context, item *Review, data []contents, next
 			return err
 		}
 	}
-	for _, c := range item.Files {
-		_, actual, _, e := v.live.read(c.Path, maxBatch, false)
-		if e != nil || actual != c.After {
-			return stale(c.Path)
-		}
+	if err = p.verifyBatch(ctx, item, true); err != nil {
+		return err
 	}
 	prev := p.Head
 	if prev == "" {
@@ -190,6 +186,32 @@ func (p *project) apply(ctx context.Context, item *Review, data []contents, next
 	return nil
 }
 
+// Reopen to catch changes to the folder targets and ignore rules made while
+// the batch was being written. Do not clear the journal on a mismatch.
+func (p *project) verifyBatch(ctx context.Context, item *Review, publishing bool) error {
+	v, err := p.open()
+	if err != nil {
+		return err
+	}
+	defer v.close()
+	for _, c := range item.Files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !v.allowed(c.Path) || (publishing && item.Undo == 0 && !c.matchesSource(v.test)) {
+			return stale(c.Path)
+		}
+		want := c.Before
+		if publishing {
+			want = c.After
+		}
+		if _, actual, _, err := v.live.read(c.Path, maxBatch, false); err != nil || actual != want {
+			return stale(c.Path)
+		}
+	}
+	return nil
+}
+
 // Restore only known before/after states. Never overwrite a third-party edit.
 func (p *project) recover(ctx context.Context) error {
 	if err := p.guarded(func() error { return p.restore(ctx) }); err != nil {
@@ -200,8 +222,20 @@ func (p *project) recover(ctx context.Context) error {
 
 func (p *project) restore(ctx context.Context) error {
 	item := p.get(p.Pending.ID)
-	if item == nil || len(p.Pending.Modes) != len(item.Files) {
+	if item == nil || item.State != "approved" || p.Pending.Next == "" || len(p.Pending.Modes) != len(item.Files) {
 		return errors.New("Incomplete recovery journal")
+	}
+	if !slices.Equal(item.Recipients, recipients(p.to)) {
+		return errors.New("Restore the original release devices before recovery")
+	}
+	// A crash may have advanced the branch before the board was saved.
+	current, err := p.repo.run(ctx, nil, "for-each-ref", "--format=%(objectname)", "refs/heads/live")
+	if err != nil {
+		return err
+	}
+	head := strings.TrimSpace(string(current))
+	if head != p.Head && head != p.Pending.Next {
+		return errors.New("Release history changed. Keep the release folder paused.")
 	}
 	v, err := p.open()
 	if err != nil {
@@ -212,6 +246,8 @@ func (p *project) restore(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Check the entire set before touching even the first file.
+	var revert []int
 	for i, c := range item.Files {
 		if !v.allowed(c.Path) {
 			return stale(c.Path)
@@ -220,19 +256,25 @@ func (p *project) restore(ctx context.Context) error {
 		if e != nil {
 			return e
 		}
-		if actual == c.Before {
-			continue
+		if actual == c.After {
+			revert = append(revert, i)
+		} else if actual != c.Before {
+			return stale(c.Path)
 		}
+	}
+	for _, i := range revert {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		c := item.Files[i]
 		if err = v.live.replace(c.Path, c.After, c.Before, data[i].before, p.Pending.Modes[i]); err != nil {
 			return err
 		}
 	}
-	// A crash may have advanced the branch before the board was saved.
-	current, err := p.repo.run(ctx, nil, "for-each-ref", "--format=%(objectname)", "refs/heads/live")
-	if err != nil {
+	if err = p.verifyBatch(ctx, item, false); err != nil {
 		return err
 	}
-	if strings.TrimSpace(string(current)) == p.Pending.Next {
+	if head == p.Pending.Next {
 		if p.Head == "" {
 			_, err = p.repo.run(ctx, nil, "update-ref", "-d", "refs/heads/live", p.Pending.Next)
 		} else {

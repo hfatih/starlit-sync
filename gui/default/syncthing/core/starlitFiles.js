@@ -72,13 +72,13 @@
         module.exports = { START: START, END: END, pattern: pattern, compile: compile, state: state, select: select };
         return;
     }
-    angular.module('syncthing.core').directive('starlitFiles', function ($http) {
+    angular.module('syncthing.core').directive('starlitFiles', function ($http, $q) {
         return {
             restrict: 'E',
             scope: { folder: '=', ignores: '=', windows: '=' },
             templateUrl: 'syncthing/folder/starlitFilesView.html',
             link: function (scope) {
-                var request = 0, selectionText, selectionPath, selectionWindows, selectionModel, selectionCache = Object.create(null);
+                var request = 0, cancel, selectionText, selectionPath, selectionWindows, selectionModel, selectionCache = Object.create(null);
                 scope.source = 'local'; scope.path = ''; scope.entries = [];
                 scope.fullPath = function (entry) { return (scope.path ? scope.path + '/' : '') + entry.name; };
                 scope.selection = function (entry) {
@@ -103,25 +103,28 @@
                 };
                 scope.go = function (path) {
                     var token = ++request;
+                    if (cancel) { cancel.resolve(); }
+                    cancel = $q.defer();
+                    scope.truncated = false;
                     scope.path = path; scope.loading = true; scope.error = false; scope.entries = [];
                     scope.crumbs = [];
                     if (path) { path.split('/').forEach(function (name, i, parts) { scope.crumbs.push({ name: name, path: parts.slice(0, i + 1).join('/') }); }); }
                     var endpoint = scope.source === 'local' ? urlbase + '/starlit/files' : urlbase + '/db/browse';
-                    $http.get(endpoint, { params: { folder: scope.folder.id, prefix: path, levels: 0 } }).then(function (response) {
+                    $http.get(endpoint, { timeout: cancel.promise, params: { folder: scope.folder.id, prefix: path, levels: 0 } }).then(function (response) {
                         if (token !== request) { return; }
                         var data = response.data;
-                        scope.entries = scope.source === 'local' ? data.entries : (data || []).map(function (entry) {
+                        var entries = scope.source === 'local' ? data.entries : (data || []);
+                        scope.truncated = !!(data && data.truncated) || entries.length > 1000;
+                        scope.entries = scope.source === 'local' ? entries : entries.slice(0, 1000).map(function (entry) {
                             return { name: entry.name, size: entry.size, type: entry.type.toLowerCase().replace(/^file_info_type_/, '') };
                         });
-                        scope.truncated = !!(data && data.truncated) || scope.entries.length > 1000;
-                        scope.entries = scope.entries.slice(0, 1000);
                     }, function () { if (token === request) { scope.error = true; } }).finally(function () {
-                        if (token === request) { scope.loading = false; }
+                        if (token === request) { scope.loading = false; cancel = null; }
                     });
                 };
                 scope.choose = function (source) { scope.source = source; scope.go(''); };
                 scope.$watch('folder.id', function (id) { if (id) { scope.choose('local'); } });
-                scope.$on('$destroy', function () { request++; });
+                scope.$on('$destroy', function () { request++; if (cancel) { cancel.resolve(); } });
             }
         };
     });

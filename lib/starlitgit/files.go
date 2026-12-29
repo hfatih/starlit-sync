@@ -128,20 +128,16 @@ func (f folder) stat(path string) (os.FileInfo, error) {
 }
 
 func (f folder) read(path string, limit int64, keep bool) ([]byte, string, int64, error) {
-	var buf []byte
-	if keep {
-		buf = []byte{}
-	}
-	data, digest, n, err := f.readInto(path, limit, buf)
+	data, digest, n, err := f.readInto(path, limit, nil, keep)
 	if data != nil && err == nil {
 		digest = sum(data)
 	}
 	return data, digest, n, err
 }
 
-// With a buffer, return raw bytes (including a non-nil slice for an empty
-// file). With nil, stream the file directly into the comparison digest.
-func (f folder) readInto(path string, limit int64, buf []byte) ([]byte, string, int64, error) {
+// Reuse the caller's buffer for raw contents or streaming the digest. A
+// missing file is nil, while an empty file has a non-nil zero-length slice.
+func (f folder) readInto(path string, limit int64, buf []byte, keep bool) ([]byte, string, int64, error) {
 	info, err := f.stat(path)
 	if err != nil || info == nil {
 		return nil, "", 0, err
@@ -156,8 +152,8 @@ func (f folder) readInto(path string, limit int64, buf []byte) ([]byte, string, 
 	defer file.Close()
 	var data []byte
 	var digest string
-	if buf != nil {
-		if int64(cap(buf)) < info.Size() {
+	if keep {
+		if buf == nil || int64(cap(buf)) < info.Size() {
 			buf = make([]byte, info.Size())
 		}
 		data = buf[:info.Size()]
@@ -165,7 +161,7 @@ func (f folder) readInto(path string, limit int64, buf []byte) ([]byte, string, 
 	} else {
 		h := sha256.New()
 		var n int64
-		n, err = io.Copy(h, io.LimitReader(file, info.Size()+1))
+		n, err = io.CopyBuffer(h, io.LimitReader(file, info.Size()+1), buf)
 		if err == nil && n != info.Size() {
 			return nil, "", 0, stale(path)
 		}
@@ -256,17 +252,18 @@ func (p pair) compare(ctx context.Context, prefix string) ([]Change, error) {
 		}
 	}
 	var remaining int64 = 16 << 30
+	scratch := make([]byte, 64<<10)
 	changes := make([]Change, 0)
 	for _, path := range names {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		_, before, oldSize, err := p.live.read(path, remaining, false)
+		_, before, oldSize, err := p.live.readInto(path, remaining, scratch, false)
 		if err != nil {
 			return nil, err
 		}
 		remaining -= oldSize
-		_, after, size, err := p.test.read(path, remaining, false)
+		_, after, size, err := p.test.readInto(path, remaining, scratch, false)
 		if err != nil {
 			return nil, err
 		}

@@ -393,33 +393,16 @@ func (p *project) create(ctx context.Context, q Request, original *Review) error
 func (p *project) preview(ctx context.Context, item *Review, path string) (string, error) {
 	for _, c := range item.Files {
 		if c.Path == path {
-			data, err := p.blob(ctx, item, c)
+			data, err := p.repo.reviewBlobs(ctx, item.Commit, []Change{c})
 			if err != nil {
 				return "", err
 			}
-			return p.repo.diff(ctx, data)
+			return p.repo.diff(ctx, data[0])
 		}
 	}
 	return "", errors.New("File not in review")
 }
 
-func (p *project) blob(ctx context.Context, item *Review, c Change) (contents, error) {
-	b, err := p.repo.read(ctx, item.Commit+"^", c.Path, c.Before)
-	if err != nil {
-		return contents{}, err
-	}
-	a, err := p.repo.read(ctx, item.Commit, c.Path, c.After)
-	return contents{b, a}, err
-}
-
 func (p *project) blobs(ctx context.Context, item *Review) ([]contents, error) {
-	data := make([]contents, len(item.Files))
-	for i, c := range item.Files {
-		b, err := p.blob(ctx, item, c)
-		if err != nil {
-			return nil, err
-		}
-		data[i] = b
-	}
-	return data, nil
+	return p.repo.reviewBlobs(ctx, item.Commit, item.Files)
 }

@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -254,7 +255,7 @@ func (s *service) Serve(ctx context.Context) error {
 
 	restMux := httprouter.New()
 	if s.history != nil {
-		restMux.HandlerFunc(http.MethodPost, "/rest/starlit/history", localGitHandler(s, s.history.Run, func(q starlitgit.HistoryRequest) bool {
+		restMux.HandlerFunc(http.MethodPost, "/rest/starlit/history", localGitHandler(s, s.starlitHistory, func(q starlitgit.HistoryRequest) bool {
 			return q.Action == "restore"
 		}))
 	}
@@ -1318,16 +1319,26 @@ func (*service) getRandomString(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, map[string]string{"random": str})
 }
 
+func (s *service) ignoreRevision(id string, lines []string) string {
+	cfg, _ := s.cfg.Folder(id)
+	// The same folder ID may have been reconfigured to point somewhere else.
+	bs, _ := json.Marshal([]any{id, cfg.Path, cfg.Type, cfg.FilesystemType, lines})
+	return fmt.Sprintf("\"%x\"", sha256.Sum256(bs))
+}
+
 func (s *service) getDBIgnores(w http.ResponseWriter, r *http.Request) {
 	qs := r.URL.Query()
 
 	folder := qs.Get("folder")
 
 	lines, patterns, err := s.model.LoadIgnores(folder)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("ETag", s.ignoreRevision(folder, lines))
 	sendJSON(w, map[string]any{
 		"ignore":   lines,
 		"expanded": patterns,
 		"error":    errorString(err),
+		"readOnly": err != nil && lines == nil,
 	})
 }
 
@@ -1341,14 +1352,34 @@ func (s *service) postDBIgnores(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var data map[string][]string
+	var data map[string]json.RawMessage
 	err = json.Unmarshal(bs, &data)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
-	err = s.model.SetIgnores(qs.Get("folder"), data["ignore"])
+	var lines []string
+	if raw, ok := data["ignore"]; !ok || json.Unmarshal(raw, &lines) != nil {
+		http.Error(w, "Invalid or missing ignore patterns", http.StatusBadRequest)
+		return
+	}
+	// Serialize the read/check/write with other editors and local Git writes.
+	// Other Syncthing clients may omit If-Match as before.
+	if !s.starlitWrites.TryLock() {
+		http.Error(w, "Another review operation is running. Retry shortly.", http.StatusConflict)
+		return
+	}
+	defer s.starlitWrites.Unlock()
+	id := qs.Get("folder")
+	if previous := r.Header.Get("If-Match"); previous != "" {
+		current, _, loadErr := s.model.LoadIgnores(id)
+		if (loadErr != nil && current == nil) || previous != s.ignoreRevision(id, current) {
+			http.Error(w, "Ignore patterns changed. Reopen the folder before saving.", http.StatusPreconditionFailed)
+			return
+		}
+	}
+	err = s.model.SetIgnores(id, lines)
 	if ignore.IsParseError(err) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

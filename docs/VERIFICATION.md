@@ -1,5 +1,9 @@
 # Verification · 2026-12-29
 
+## v2.2.0-starlit.6
+
+Windows amd64 production build with Go 1.27.5 and `noupgrade`. Checks cover Go formatting, JavaScript syntax, Turkish translation JSON, source diffs, compilation and package integrity. Starlit was kept closed by request. No application tests, sync or recovery trials, or performance measurements were run. Earlier reports do not cover this revision.
+
 ## v2.2.0-starlit.5
 
 Windows amd64 production build with Go 1.27.5 and `noupgrade`. This revision is limited to source review, formatting, syntax, compilation and package integrity checks. No application launch, automated tests, sync trials or performance benchmarks were run for this build.

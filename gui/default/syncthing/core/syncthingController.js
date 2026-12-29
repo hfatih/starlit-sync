@@ -942,9 +942,11 @@ angular.module('syncthing.core')
 
         function saveIgnores(ignores) {
             var editor = $scope.ignores;
+            var headers = editor.revision ? {'If-Match': editor.revision} : {};
             return $http.post(urlbase + '/db/ignores?folder=' + encodeURIComponent($scope.currentFolder.id), {
                 ignore: ignores
-            }).then(function (response) {
+            }, {headers: headers}).then(function (response) {
+                editor.revision = response.headers('ETag');
                 // A successful write may still return a parse error.
                 if (response.data.error) {
                     editor.error = response.data.error;
@@ -2399,7 +2401,7 @@ angular.module('syncthing.core')
             }).one('hidden.bs.modal', function () {
                 var p = $q.when();
                 // If the modal was closed default patterns should still apply
-                if (editor._editing == "new-ignores" && !$scope.ignores.saveAttempted && $scope.ignores.defaultLines) {
+                if ($scope.currentFolder === editor && editor._editing == "new-ignores" && !$scope.ignores.saveAttempted && $scope.ignores.defaultLines) {
                     p = saveIgnores($scope.ignores.defaultLines).then(function () {
                         return restoreFolderPause(editor);
                     }).then(refreshConfig, $scope.emitHTTPError);
@@ -2519,15 +2521,15 @@ angular.module('syncthing.core')
         };
 
         function editFolderLoadingIgnores() {
-            $scope.ignores.text = 'Loading...';
-            $scope.ignores.error = null;
-            $scope.ignores.disabled = true;
+            $scope.ignores = {text: 'Loading...', error: null, disabled: true, originalLines: []};
         }
 
         function editFolderGetIgnores() {
             var editor = $scope.currentFolder;
             return $http.get(urlbase + '/db/ignores?folder=' + encodeURIComponent($scope.currentFolder.id))
                 .then(function (r) {
+                    if ($scope.currentFolder !== editor) { return; }
+                    $scope.ignores.revision = r.headers('ETag');
                     return r.data;
                 }, function (response) {
                     if ($scope.currentFolder === editor) {
@@ -2544,7 +2546,7 @@ angular.module('syncthing.core')
                 if (!data || $scope.currentFolder !== editor) {
                     return;
                 }
-                editFolderInitIgnores(data.ignore, data.error);
+                editFolderInitIgnores(data.ignore, data.error, data.readOnly);
             }, function (response) {
                 if ($scope.currentFolder === editor) { $scope.emitHTTPError(response); }
             });
@@ -2566,11 +2568,11 @@ angular.module('syncthing.core')
             });
         }
 
-        function editFolderInitIgnores(lines, error) {
+        function editFolderInitIgnores(lines, error, readOnly) {
             $scope.ignores.originalLines = lines || [];
             setIgnoresText(lines);
             $scope.ignores.error = error;
-            $scope.ignores.disabled = false;
+            $scope.ignores.disabled = !!readOnly;
         }
 
         function setIgnoresText(lines) {
@@ -2711,8 +2713,8 @@ angular.module('syncthing.core')
             if ($scope.editingFolderExisting()) {
                 return saveFolderWithIgnores(folderCfg);
             }
-            delete $scope.currentSharing;
             if ($scope.currentFolder._editing == "defaults") {
+                delete $scope.currentSharing;
                 $scope.config.defaults.ignores.lines = ignoresArray();
                 $scope.config.defaults.folder = folderCfg;
                 $scope.saveConfig().then(function () {
@@ -2728,36 +2730,46 @@ angular.module('syncthing.core')
             $scope.folders[folderCfg.id] = folderCfg;
             $scope.config.folders = folderList($scope.folders);
 
-            // No ignores to be set on the new folder, save directly.
-            if (!$scope.currentFolder._addIgnores) {
-                $scope.saveConfig().then(function () {
+            // saveConfig reports an HTTP failure through the global error handler
+            // and resolves without a response. Never advance a failed creation.
+            var editor = $scope.currentFolder;
+            $scope.folderSaving = true;
+            return $scope.saveConfig().then(function (response) {
+                if ($scope.currentFolder !== editor) { return; }
+                if (!response) {
+                    $scope.folderSaveError = 'Could not save folder settings. Try again.';
+                    return;
+                }
+                delete $scope.currentSharing;
+                if (!editor._addIgnores) {
+                    $scope.folderSaving = false;
                     hideModal('#editFolder');
-                });
-                return;
-            }
-
-            // Add folder (paused), load existing ignores and if there are none,
-            // load default ignores, then let the user edit them.
-            $scope.saveConfig().then(function() {
+                    return;
+                }
                 editFolderLoadingIgnores();
-                $scope.currentFolder._editing = "new-ignores";
+                editor._editing = "new-ignores";
                 $('.nav-tabs a[href="#folder-ignores"]').tab('show');
                 return editFolderGetIgnores();
             }).then(function (data) {
-                // Error getting ignores -> leave error message.
-                if (!data) {
-                    return;
-                }
+                if (!data || $scope.currentFolder !== editor) { return; }
                 if ((data.ignore && data.ignore.length > 0) || data.error) {
-                    editFolderInitIgnores(data.ignore, data.error);
+                    editFolderInitIgnores(data.ignore, data.error, data.readOnly);
                 } else {
-                    getDefaultIgnores().then(function (lines) {
+                    return getDefaultIgnores().then(function (lines) {
+                        if ($scope.currentFolder !== editor) { return; }
                         setIgnoresText(lines);
                         $scope.ignores.defaultLines = lines;
                         $scope.ignores.disabled = false;
                     });
                 }
-            }, $scope.emitHTTPError);
+            }).catch(function (response) {
+                if ($scope.currentFolder !== editor) { return; }
+                $scope.ignores.text = $translate.instant("Failed to load ignore patterns.");
+                $scope.ignores.disabled = true;
+                $scope.emitHTTPError(response);
+            }).finally(function () {
+                if ($scope.currentFolder === editor) { $scope.folderSaving = false; }
+            });
         };
         
         $scope.isFolderTabDisabled = function (tab) {
@@ -2801,8 +2813,13 @@ angular.module('syncthing.core')
                 delete $scope.currentSharing;
                 refreshConfig();
                 hideModal('#editFolder');
-            }, function () {
+            }, function (response) {
                 $scope.folderSaving = false;
+                if (response && response.status === 412) {
+                    error = 'Ignore patterns changed. Reopen the folder before saving.';
+                } else if (response && response.status === 409) {
+                    error = 'Another review operation is running. Retry shortly.';
+                }
                 $scope.folderSaveError = error;
             });
         }

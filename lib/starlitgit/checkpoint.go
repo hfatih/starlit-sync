@@ -59,21 +59,22 @@ func (a *archive) tree(ctx context.Context, rev string, paths ...string) (map[st
 // Match Git's stored object ID over raw bytes without applying filters or
 // spawning a separate Git process for each file.
 func sameBlob(data []byte, oid string) bool {
-	if oid == "" {
-		return false
-	}
+	return oid != "" && blobID(data, len(oid)) == oid
+}
+
+func blobID(data []byte, hexLength int) string {
 	var digest hash.Hash
-	switch len(oid) {
+	switch hexLength {
 	case 40:
 		digest = sha1.New() // Git's default object format
 	case 64:
 		digest = sha256.New()
 	default:
-		return false
+		return ""
 	}
 	fmt.Fprintf(digest, "blob %d%c", len(data), 0)
 	digest.Write(data)
-	return fmt.Sprintf("%x", digest.Sum(nil)) == oid
+	return fmt.Sprintf("%x", digest.Sum(nil))
 }
 
 func (a *archive) files(ctx context.Context, f folder) ([]string, int, error) {
@@ -162,7 +163,7 @@ func existingEdits(f folder, previous map[string]string, changed map[string]bool
 
 // The import stream stays on the backup volume. Reuse Git objects for unchanged
 // paths and publish a single commit only when the tree actually changed.
-func (a *archive) checkpoint(ctx context.Context, f folder, changed map[string]bool, title string, skipped int) (int, error) {
+func (h *History) checkpoint(ctx context.Context, a *archive, f folder, changed map[string]bool, title string, skipped int) (int, error) {
 	head, err := a.head(ctx)
 	if err != nil {
 		return 0, err
@@ -222,7 +223,7 @@ func (a *archive) checkpoint(ctx context.Context, f folder, changed map[string]b
 		if oid != "" && len(changed) > 0 && !changed[path] {
 			continue
 		}
-		buf, _, _, err = f.readInto(path, maxBatch, buf)
+		buf, _, _, err = f.readInto(path, maxBatch, buf, true)
 		if err != nil {
 			return 0, err
 		}
@@ -247,6 +248,11 @@ func (a *archive) checkpoint(ctx context.Context, f folder, changed map[string]b
 		return 0, err
 	}
 	if _, err = tmp.Seek(0, io.SeekStart); err != nil {
+		return 0, err
+	}
+	// Do not import a long scan under an outdated set of exclusions or
+	// after a mount, marker or share configuration change.
+	if err := h.verifyCapture(a, f); err != nil {
 		return 0, err
 	}
 	_, err = a.runReader(ctx, tmp, "fast-import", "--quiet", "--done")

@@ -2178,29 +2178,19 @@ func (m *model) ConnectedTo(deviceID protocol.DeviceID) bool {
 	return ok
 }
 
-// LoadIgnores loads or refreshes the ignore patterns from disk, if the
-// folder is healthy, and returns the refreshed lines and patterns.
+// LoadIgnores reads a snapshot for the editor. Leave the running matcher
+// alone so the next scan observes the change and refreshes the watcher.
 func (m *model) LoadIgnores(folder string) ([]string, []string, error) {
-	m.mut.RLock()
-	cfg, cfgOk := m.folderCfgs[folder]
-	ignores, ignoresOk := m.folderIgnores[folder]
-	m.mut.RUnlock()
-
+	cfg, cfgOk := m.cfg.Folder(folder)
 	if !cfgOk {
-		cfg, cfgOk = m.cfg.Folder(folder)
-		if !cfgOk {
-			return nil, nil, fmt.Errorf("folder %s does not exist", folder)
-		}
+		return nil, nil, fmt.Errorf("folder %s does not exist", folder)
 	}
 
 	if cfg.Type == config.FolderTypeReceiveEncrypted {
 		return nil, nil, nil
 	}
 
-	if !ignoresOk {
-		ignores = ignore.New(cfg.Filesystem())
-	}
-
+	ignores := ignore.New(cfg.Filesystem())
 	err := ignores.Load(".stignore")
 	if fs.IsNotExist(err) {
 		// Having no ignores is not an error.
@@ -2236,7 +2226,7 @@ func (m *model) CurrentIgnores(folder string) ([]string, []string, error) {
 func (m *model) SetIgnores(folder string, content []string) error {
 	cfg, ok := m.cfg.Folder(folder)
 	if !ok {
-		return fmt.Errorf("folder %s does not exist", cfg.Description())
+		return fmt.Errorf("folder %s does not exist", folder)
 	}
 	// Validate edits with a separate matcher before replacing the active
 	// .stignore. A failed parse must not change the next scan's rules.

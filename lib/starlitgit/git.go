@@ -4,9 +4,11 @@
 package starlitgit
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -29,9 +31,7 @@ func (g repository) run(ctx context.Context, input []byte, args ...string) ([]by
 	return g.runReader(ctx, bytes.NewReader(input), args...)
 }
 
-func (g repository) runReader(ctx context.Context, input io.Reader, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
-	defer cancel()
+func (g repository) command(ctx context.Context, input io.Reader, args ...string) *exec.Cmd {
 	opts := []string{"--no-pager", "-c", "core.hooksPath=" + filepath.Join(g.dir, "disabled-hooks"),
 		"-c", "core.longpaths=true", "-c", "gc.auto=0", "-c", "core.quotePath=false"}
 	cmd := exec.CommandContext(ctx, g.binary, append(opts, args...)...)
@@ -43,7 +43,13 @@ func (g repository) runReader(ctx context.Context, input io.Reader, args ...stri
 		}
 	}
 	cmd.Stdin = input
-	out, err := cmd.Output()
+	return cmd
+}
+
+func (g repository) runReader(ctx context.Context, input io.Reader, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	out, err := g.command(ctx, input, args...).Output()
 	if err != nil {
 		var ex *exec.ExitError
 		if args[0] == "diff" && errors.As(err, &ex) && ex.ExitCode() == 1 {
@@ -71,8 +77,10 @@ type contents struct{ before, after []byte }
 // Import raw bytes, bypassing worktrees, end-of-line conversion and attributes.
 // Length-prefixed data and C-quoted paths keep file data out of Git commands.
 func (g repository) snapshot(ctx context.Context, p *Review, blobs []contents, parent string, publishing bool) (string, error) {
-	var stream bytes.Buffer
-	ref := fmt.Sprintf("refs/heads/reviews/%d", p.ID)
+	var parts []io.Reader
+	var stream strings.Builder
+	// A failed board write can leave a valid orphan ref for the same ID.
+	ref := fmt.Sprintf("refs/heads/reviews/%d-%s", p.ID, rand.Text())
 	if publishing {
 		ref = fmt.Sprintf("refs/heads/releases/%d-%s", p.ID, rand.Text())
 	}
@@ -98,20 +106,97 @@ func (g repository) snapshot(ctx context.Context, p *Review, blobs []contents, p
 			}
 			if digest == "" {
 				fmt.Fprintf(&stream, "D %s\n", strconv.Quote(file.Path))
+			} else if publishing {
+				// The review already owns these verified objects in this repository.
+				fmt.Fprintf(&stream, "M 100644 %s %s\n", blobID(data, len(p.Commit)), strconv.Quote(file.Path))
 			} else {
 				fmt.Fprintf(&stream, "M 100644 inline %s\ndata %d\n", strconv.Quote(file.Path), len(data))
-				stream.Write(data)
+				parts = append(parts, strings.NewReader(stream.String()), bytes.NewReader(data))
+				stream.Reset()
 				stream.WriteByte('\n')
 			}
 		}
 		stream.WriteByte('\n')
 	}
 	stream.WriteString("done\n")
-	if _, err := g.run(ctx, stream.Bytes(), "fast-import", "--quiet", "--done"); err != nil {
+	parts = append(parts, strings.NewReader(stream.String()))
+	if _, err := g.runReader(ctx, io.MultiReader(parts...), "fast-import", "--quiet", "--done"); err != nil {
 		return "", err
 	}
 	out, err := g.run(ctx, nil, "rev-parse", "--verify", ref)
 	return strings.TrimSpace(string(out)), err
+}
+
+// Read both versions in one Git process. Paths are single-line and blobs are
+// length-prefixed, so newlines and NULs inside file contents are unambiguous.
+func (g repository) reviewBlobs(ctx context.Context, commit string, files []Change) ([]contents, error) {
+	invalid := errors.New("Git snapshot does not match the reviewed file")
+	if _, err := hex.DecodeString(commit); err != nil || (len(commit) != 40 && len(commit) != 64) || len(files) == 0 || len(files) > maxFiles {
+		return nil, invalid
+	}
+	var input strings.Builder
+	remaining := int64(maxBatch)
+	for _, c := range files {
+		if !valid(c.Path) || c.Before == c.After || c.OldSize < 0 || c.Size < 0 || c.OldSize > remaining || c.Size > remaining-c.OldSize {
+			return nil, invalid
+		}
+		remaining -= c.OldSize + c.Size
+		if c.Before != "" {
+			fmt.Fprintf(&input, "%s^:%s\n", commit, c.Path)
+		}
+		if c.After != "" {
+			fmt.Fprintf(&input, "%s:%s\n", commit, c.Path)
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	cmd := g.command(ctx, strings.NewReader(input.String()), "cat-file", "--batch")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	r := bufio.NewReader(out)
+	read := func(digest string, size int64) ([]byte, error) {
+		if digest == "" && size == 0 {
+			return nil, nil
+		}
+		header, err := r.ReadSlice('\n')
+		if err != nil || len(header) <= len(commit) || string(header[len(commit):]) != " blob "+strconv.FormatInt(size, 10)+"\n" {
+			return nil, invalid
+		}
+		b := make([]byte, size)
+		if _, err := io.ReadFull(r, b); err != nil {
+			return nil, invalid
+		}
+		if end, err := r.ReadByte(); err != nil || end != '\n' || sum(b) != digest {
+			return nil, invalid
+		}
+		return b, nil
+	}
+	data := make([]contents, len(files))
+	for i, c := range files {
+		data[i].before, err = read(c.Before, c.OldSize)
+		if err == nil {
+			data[i].after, err = read(c.After, c.Size)
+		}
+		if err != nil {
+			cancel()
+			cmd.Wait()
+			return nil, err
+		}
+	}
+	if _, err := r.ReadByte(); err != io.EOF {
+		cancel()
+		cmd.Wait()
+		return nil, invalid
+	}
+	if err := cmd.Wait(); err != nil {
+		return nil, invalid
+	}
+	return data, nil
 }
 
 func (g repository) read(ctx context.Context, commit, path, digest string) ([]byte, error) {

@@ -14,21 +14,46 @@ import (
 	"github.com/syncthing/syncthing/lib/starlitgit"
 )
 
+func (s *service) starlitReady(id string) error {
+	state, _, err := s.model.State(id)
+	if err != nil || state != "idle" {
+		return errors.New("Wait for the folder to finish syncing")
+	}
+	if issues, err := s.model.FolderErrors(id); err != nil || len(issues) > 0 {
+		return errors.New("Resolve folder errors first")
+	}
+	progress, err := s.model.Completion(s.id, id)
+	if err != nil || progress.NeedItems != 0 || progress.NeedDeletes != 0 {
+		return errors.New("Wait for the folder to finish syncing")
+	}
+	return nil
+}
+
+func (s *service) starlitHistory(ctx context.Context, q starlitgit.HistoryRequest) (starlitgit.HistoryReply, error) {
+	if q.Action != "restore" {
+		return s.history.Run(ctx, q)
+	}
+	if err := s.starlitReady(q.Test); err != nil {
+		return starlitgit.HistoryReply{}, err
+	}
+	res, err := s.history.Run(ctx, q)
+	if err != nil {
+		return res, err
+	}
+	// Watchers and periodic rescans may both be disabled. The restore has
+	// already committed locally, so a scan error must not prompt a second write.
+	if err := s.model.ScanFolderSubdirs(q.Test, []string{q.Path}); err != nil {
+		if res.Problem != "" {
+			res.Problem = "Test file restored. Backup and sync scan failed."
+		} else {
+			res.Problem = "Test file restored. Rescan the test folder to update sync."
+		}
+	}
+	return res, nil
+}
+
 func (s *service) starlitReviewHandler() http.HandlerFunc {
-	reviews := starlitgit.Service{Data: locations.GetBaseDir(locations.DataBaseDir), Config: s.cfg, Ready: func(id string) error {
-		state, _, err := s.model.State(id)
-		if err != nil || state != "idle" {
-			return errors.New("Wait for both folders to finish syncing")
-		}
-		if issues, err := s.model.FolderErrors(id); err != nil || len(issues) > 0 {
-			return errors.New("Resolve folder errors first")
-		}
-		progress, err := s.model.Completion(s.id, id)
-		if err != nil || progress.NeedItems != 0 || progress.NeedDeletes != 0 {
-			return errors.New("Wait for both folders to finish syncing")
-		}
-		return nil
-	}}
+	reviews := starlitgit.Service{Data: locations.GetBaseDir(locations.DataBaseDir), Config: s.cfg, Ready: s.starlitReady}
 	return localGitHandler(s, reviews.Run, func(q starlitgit.Request) bool {
 		return q.Action == "publish" || q.Action == "recover"
 	})

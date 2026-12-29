@@ -29,7 +29,7 @@ type starlitDirectory struct {
 // This endpoint is registered inside the existing authenticated, CSRF-protected
 // REST router. It accepts a configured folder ID, never an arbitrary root path.
 func (s *service) getStarlitFiles(w http.ResponseWriter, r *http.Request) {
-	folder, ok := s.cfg.Folders()[r.URL.Query().Get("folder")]
+	folder, ok := s.cfg.Folder(r.URL.Query().Get("folder"))
 	if !ok {
 		http.Error(w, "Folder not found", http.StatusNotFound)
 		return
@@ -38,7 +38,7 @@ func (s *service) getStarlitFiles(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Local browsing is unavailable for this folder type", http.StatusBadRequest)
 		return
 	}
-	result, err := starlitReadDirectory(folder.Filesystem().URI(), r.URL.Query().Get("prefix"))
+	result, err := starlitReadDirectory(folder.Filesystem().URI(), r.URL.Query().Get("prefix"), folder.MarkerName)
 	if err != nil {
 		http.Error(w, "Cannot list this directory inside the selected folder", http.StatusBadRequest)
 		return
@@ -46,8 +46,19 @@ func (s *service) getStarlitFiles(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, result)
 }
 
-func starlitReadDirectory(rootPath, prefix string) (starlitDirectory, error) {
+func starlitReadDirectory(rootPath, prefix string, markers ...string) (starlitDirectory, error) {
 	result := starlitDirectory{Entries: []starlitFile{}, Windows: runtime.GOOS == "windows"}
+	internal := func(name string) bool {
+		if fs.IsInternal(name) || fs.IsTemporary(fs.UnicodeLowercaseNormalized(name)) {
+			return true
+		}
+		for _, marker := range markers {
+			if marker != "" && strings.EqualFold(name, marker) {
+				return true
+			}
+		}
+		return false
+	}
 	if prefix == "" {
 		prefix = "."
 	}
@@ -55,7 +66,7 @@ func starlitReadDirectory(rootPath, prefix string) (starlitDirectory, error) {
 		return result, errors.New("invalid relative path")
 	}
 	for _, part := range strings.Split(prefix, "/") {
-		if part == ".." || part == "" || fs.IsInternal(part) || fs.IsTemporary(part) {
+		if part == ".." || part == "" || (part == "." && prefix != ".") || internal(part) {
 			return result, errors.New("invalid path component")
 		}
 	}
@@ -90,7 +101,7 @@ func starlitReadDirectory(rootPath, prefix string) (starlitDirectory, error) {
 			break
 		}
 		for _, entry := range entries {
-			if fs.IsInternal(entry.Name()) || fs.IsTemporary(entry.Name()) {
+			if internal(entry.Name()) {
 				continue
 			}
 			if len(result.Entries) == limit {
@@ -105,8 +116,10 @@ func starlitReadDirectory(rootPath, prefix string) (starlitDirectory, error) {
 				kind = "symlink"
 			}
 			item := starlitFile{Name: entry.Name(), Type: kind}
-			if info, err := entry.Info(); err == nil {
-				item.Size = info.Size()
+			if kind == "file" {
+				if info, err := entry.Info(); err == nil {
+					item.Size = info.Size()
+				}
 			}
 			result.Entries = append(result.Entries, item)
 		}

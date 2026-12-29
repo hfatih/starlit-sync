@@ -6,6 +6,10 @@ In a changed `.cfg` block, Starlit matches settings by key. Unmatched, repeated 
 
 Only one publish, interrupted release recovery or restore to test can run at a time. Compare again if folder settings change.
 
+Before recovery, keep the release folder paused and check that the original recipients are still configured. Starlit checks the Git branch and every affected file before starting recovery. An unexpected change stops recovery. A successful restore to test requests a Syncthing scan of that path. If the scan fails after the write, rescan the test folder instead of repeating the restore.
+
+If the folder editor reports conflicting ignore rules, copy your edits before reopening the folder. Merge them with the latest rules. If exclusions change while a backup is being prepared, save a fresh backup after checking the rules.
+
 ## Automatic backups without a pull request
 
 1. Ensure Git is on the review machine's PATH. On Windows, make sure `K:\FivemYedek` exists and is writable. There is no drive fallback.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -218,12 +219,13 @@ func (h *History) Serve(ctx context.Context) error {
 }
 
 func (h *History) sweep(ctx context.Context, pending map[string]map[string]bool) {
-	for id := range h.cfg.Folders() {
+	ids := maps.Keys(pending)
+	if pending == nil {
+		ids = maps.Keys(h.cfg.Folders())
+	}
+	for id := range ids {
 		if ctx.Err() != nil {
 			return
-		}
-		if pending != nil && pending[id] == nil {
-			continue
 		}
 		h.mu.Lock()
 		a, err := h.archive(id)
@@ -259,10 +261,37 @@ func (h *History) capture(ctx context.Context, a *archive, paths map[string]bool
 		return err
 	}
 	defer f.root.Close()
-	skipped, err := a.checkpoint(ctx, f, paths, title, h.status[a.key].Skipped)
+	skipped, err := h.checkpoint(ctx, a, f, paths, title, h.status[a.key].Skipped)
 	if err != nil {
 		return err
 	}
 	h.status[a.key] = backupStatus{Checked: time.Now().UTC(), Skipped: skipped}
+	return nil
+}
+
+func (h *History) verifyCapture(a *archive, initial folder) error {
+	cfg, ok := h.cfg.Folder(a.cfg.ID)
+	if !ok || cfg.Paused || !sameFolder(cfg, a.cfg) {
+		return errors.New("Test folder configuration changed")
+	}
+	if err := h.checkLayout(a); err != nil {
+		return err
+	}
+	current, err := openFolder(cfg, a.path)
+	if err != nil {
+		return err
+	}
+	defer current.root.Close()
+	before, err := initial.root.Stat(".")
+	if err != nil {
+		return err
+	}
+	after, err := current.root.Stat(".")
+	if err != nil || !os.SameFile(before, after) {
+		return errors.New("Folder path changed")
+	}
+	if initial.matcher.Hash() != current.matcher.Hash() {
+		return errors.New("Ignore patterns changed during backup. Back up again.")
+	}
 	return nil
 }
