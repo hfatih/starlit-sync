@@ -61,6 +61,14 @@ Testte `server.cfg` içinde yan yana beş ayar değişti. Bir de `bekle.lua` dü
 
 ## Geri alma ve yarım kalan işlemler
 
+**Onaydan önce** Starlit kayıtlı Git içeriğini, dosyaları, dışlamaları, gönderim dalını ve alıcı listesini denetler. Normal PR için test dosyasının tamamı kontrol edilir. Geri alma PR’sinde kaynak yayımlanan sürümdür. Onaydan sonra yayımlarken kontroller tekrarlanır. Başka bir sekmede yorum, onay değişikliği veya kapatma yapıldıysa güncel kaydı yeniden incele. Starlit eski bir kararı kendiliğinden tekrarlamaz.
+
+**Hatalı gönderimi geri almak için** yayımlanmış PR’yi aç. **Geri alma isteği aç** ile önceki ve yayımlanan içerikleri karşılaştır. Aynı gönderimin açık veya tamamlanmış bir geri alma isteği varsa bağlantısı görünür. Silinecek dosyaları incele, onayla ve **Geri almayı yayımla** ile ayrı bir gönderim oluştur. İlk alıcı listesi korunur. Yeni sürümün sildiği dosyalar geri alınırken kaydedilmiş yerel izin bitleri kullanılır. Eski gönderimlerde izin bilgisi yoksa yalnız dosya sahibine okuma ve yazma izni istenir. Sahiplik ve ACL bilgileri kaydedilmez.
+
+Bir dosyaya daha sonra başka bir gönderim dokunduysa içerik aynı görünse bile eski gönderimi doğrudan geri alamazsın. Aynı dosyadaki hatalı gönderimleri en yeniden başlayarak kendi geri alma istekleriyle geri al. Daha sonra yapılan bir değişikliği koruyacaksan testte düzeltme hazırlayıp ilgili satırları yeni bir PR ile gönder. Başka dosyalara yapılan gönderimler geri almayı engellemez.
+
+**Yerel API değişikliği** · Güncellemeden sonra açık tarayıcı sekmelerini yenile. `/rest/starlit/review` istemcileri kayıt için `preview`, `comment`, `approve`, `hold`, `close`, `reopen`, `publish` ve `rollback` isteklerine son görüntülenen kaydın `history.length` değerini `revision` olarak ve PR’nin `commit` değerini ekler. Sorun kaydında commit boş kalır. `recover` isteğinde ilgili kaydın aynı revizyonu ve `commit` olarak `pending.next` kullanılır. Çakışmada listeyi yenile ve işlemi tekrar incele.
+
 Starlit başlangıçta yerel kurtarma kayıtlarını kontrol eder. Bir kayıtla eşleşen gönderim klasörü kurtarma tamamlanana kadar duraklatılmış kalır. Eşitlemeyi elle başlatmak için kurtarma kaydını silme. Önceki sürümlerden kalan bir kayıt için test ve gönderim klasörlerinin eski yollarına erişmek gerekebilir. Arşiv okunamıyorsa özgün arşivi ve inceleme dosyasını birlikte doğrula. Starlit dışında aynı dizini eşitleyen bir hizmet bu kilide uymaz.
 
 Kurtarma öncesinde alıcı cihazların ilk gönderimdeki cihazlarla aynı olduğunu kontrol et. Git dalı veya dosyalardan biri beklenmedik biçimde değişmişse Starlit kurtarmaya başlamaz. Sorun çözülene kadar gönderim klasörünü duraklatılmış tut.

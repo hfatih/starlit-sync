@@ -2,6 +2,7 @@
 package starlitgit
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,19 +21,20 @@ import (
 )
 
 type Request struct {
-	Action  string   `json:"action"`
-	Test    string   `json:"test"`
-	Live    string   `json:"live"`
-	Prefix  string   `json:"prefix"`
-	ID      int      `json:"id"`
-	Commit  string   `json:"commit"`
-	Title   string   `json:"title"`
-	Note    string   `json:"note"`
-	Issue   int      `json:"issue"`
-	Files   []Change `json:"files"`
-	Path    string   `json:"path"`
-	Confirm string   `json:"confirm"`
-	Deletes bool     `json:"deletes"`
+	Action   string   `json:"action"`
+	Test     string   `json:"test"`
+	Live     string   `json:"live"`
+	Prefix   string   `json:"prefix"`
+	ID       int      `json:"id"`
+	Revision int      `json:"revision"`
+	Commit   string   `json:"commit"`
+	Title    string   `json:"title"`
+	Note     string   `json:"note"`
+	Issue    int      `json:"issue"`
+	Files    []Change `json:"files"`
+	Path     string   `json:"path"`
+	Confirm  string   `json:"confirm"`
+	Deletes  bool     `json:"deletes"`
 }
 
 type Event struct {
@@ -42,16 +44,17 @@ type Event struct {
 }
 
 type Review struct {
-	ID         int      `json:"id"`
-	Title      string   `json:"title"`
-	State      string   `json:"state"`
-	Issue      int      `json:"issue,omitempty"`
-	Undo       int      `json:"undo,omitempty"`
-	Files      []Change `json:"files,omitempty"`
-	Commit     string   `json:"commit,omitempty"`
-	Release    string   `json:"release,omitempty"`
-	Recipients []string `json:"recipients,omitempty"`
-	History    []Event  `json:"history"`
+	ID           int                    `json:"id"`
+	Title        string                 `json:"title"`
+	State        string                 `json:"state"`
+	Issue        int                    `json:"issue,omitempty"`
+	Undo         int                    `json:"undo,omitempty"`
+	Files        []Change               `json:"files,omitempty"`
+	Commit       string                 `json:"commit,omitempty"`
+	Release      string                 `json:"release,omitempty"`
+	DeletedModes map[string]os.FileMode `json:"deletedModes,omitempty"`
+	Recipients   []string               `json:"recipients,omitempty"`
+	History      []Event                `json:"history"`
 }
 
 func (p *Review) record(action, note string) {
@@ -182,6 +185,16 @@ func (s *Service) project(q Request) (*project, error) {
 	raw, err := os.ReadFile(p.file)
 	if err == nil {
 		err = json.Unmarshal(raw, p.Board)
+		if err == nil {
+			if p.Items == nil {
+				return nil, errors.New("Invalid local archive")
+			}
+			for i, item := range p.Items {
+				if item == nil || item.ID != i+1 || len(item.History) == 0 {
+					return nil, errors.New("Invalid local archive")
+				}
+			}
+		}
 	} else if errors.Is(err, os.ErrNotExist) {
 		err = nil
 	}
@@ -205,7 +218,12 @@ func (p *project) save() error {
 		return err
 	}
 	if err = f.Close(); err != nil {
-		return err
+		// AtomicWriter can report a permission error after the rename.
+		// Rolling back an already-committed board would split it from Git.
+		actual, readErr := os.ReadFile(p.file)
+		if readErr != nil || !bytes.Equal(actual, payload) {
+			return err
+		}
 	}
 	if p.holds != nil {
 		var pair heldPair
@@ -261,12 +279,25 @@ func (s *Service) Run(ctx context.Context, q Request) (Reply, error) {
 		return res, errors.New("Recover the interrupted release first")
 	}
 	item := p.get(q.ID)
-	if q.Commit != "" {
+	// A commit survives hold/reapprove and close/reopen cycles. Bind every
+	// decision to the exact history shown to the caller as well as the bytes.
+	switch q.Action {
+	case "approve", "hold", "close", "reopen", "comment", "publish", "rollback", "recover":
+		if item == nil || q.Revision != len(item.History) || (len(item.Files) > 0 && item.Commit == "") {
+			return res, errors.New("Review changed. Refresh and inspect it again.")
+		}
+		expected := item.Commit
 		if q.Action == "recover" {
-			if p.Pending == nil || q.Commit != p.Pending.Next {
-				return res, errors.New("Review changed. Refresh and inspect it again.")
+			if p.Pending == nil || p.Pending.Next == "" {
+				return res, errors.New("Confirm the interrupted release folder")
 			}
-		} else if item == nil || item.Commit != q.Commit {
+			expected = p.Pending.Next
+		}
+		if q.Commit != expected {
+			return res, errors.New("Review changed. Refresh and inspect it again.")
+		}
+	case "preview":
+		if q.ID != 0 && (item == nil || item.Commit != q.Commit || q.Revision != len(item.History)) {
 			return res, errors.New("Review changed. Refresh and inspect it again.")
 		}
 	}
@@ -281,13 +312,14 @@ func (s *Service) Run(ctx context.Context, q Request) (Reply, error) {
 		if p.Pending == nil || q.ID != p.Pending.ID || q.Confirm != q.Live {
 			return res, errors.New("Confirm the interrupted release folder")
 		}
-		return res, p.recover(ctx)
+		res.Warning, err = p.recover(ctx, nil)
+		return res, err
 	}
 	switch q.Action {
 	case "issue", "create", "rollback":
 		err = p.create(ctx, q, item)
 	case "comment", "close", "reopen", "approve", "hold":
-		err = p.transition(item, q)
+		err = p.transition(ctx, item, q)
 	case "compare", "preview":
 		if item != nil && q.Action == "preview" {
 			res.Diff, err = p.preview(ctx, item, q.Path)
@@ -328,9 +360,6 @@ func (s *Service) Run(ctx context.Context, q Request) (Reply, error) {
 		if item == nil || item.State != "approved" || q.Confirm != p.to.ID || p.from.Paused || p.to.Paused {
 			return res, errors.New("Confirm an approved review with both folders running")
 		}
-		if !slices.Equal(item.Recipients, recipients(p.to)) {
-			return res, errors.New("Release devices changed. Open a new review.")
-		}
 		for _, file := range item.Files {
 			if file.After == "" && !q.Deletes {
 				return res, errors.New("Confirm deletions explicitly")
@@ -343,7 +372,7 @@ func (s *Service) Run(ctx context.Context, q Request) (Reply, error) {
 	return res, err
 }
 
-func (p *project) transition(item *Review, q Request) error {
+func (p *project) transition(ctx context.Context, item *Review, q Request) error {
 	if item == nil {
 		return errors.New("Unknown review or issue")
 	}
@@ -352,10 +381,27 @@ func (p *project) transition(item *Review, q Request) error {
 	case q.Action == "close" && (item.State == "open" || item.State == "approved"):
 		item.State = "closed"
 	case q.Action == "reopen" && item.State == "closed":
+		if item.Undo != 0 {
+			if err := p.checkRevert(ctx, p.get(item.Undo), item); err != nil {
+				return err
+			}
+		}
 		item.State = "open"
 	case q.Action == "hold" && item.State == "approved":
 		item.State = "open"
 	case q.Action == "approve" && item.State == "open" && len(item.Files) > 0:
+		if _, err := p.preflight(ctx, item, false); err != nil {
+			return err
+		}
+		// Re-read the configuration after potentially slow Git and disk I/O.
+		guard := new(releaseGuard)
+		cfg := p.cfg.Subscribe(guard)
+		defer p.cfg.Unsubscribe(guard)
+		from, _, sourceOK := cfg.Folder(p.from.ID)
+		to, _, targetOK := cfg.Folder(p.to.ID)
+		if !sourceOK || !targetOK || !sameFolder(from, p.from) || !sameFolder(to, p.to) {
+			return errors.New("Release folder configuration changed")
+		}
 		item.State = "approved"
 	default:
 		return errors.New("Invalid review transition")
@@ -373,8 +419,11 @@ func (p *project) create(ctx context.Context, q Request, original *Review) error
 	}
 	item := &Review{ID: len(p.Items) + 1, Title: q.Title, State: "open", Issue: q.Issue}
 	if q.Action == "rollback" {
-		if original == nil || original.State != "published" {
-			return errors.New("Only published reviews can be reverted")
+		if err := p.verifyHead(ctx); err != nil {
+			return err
+		}
+		if err := p.checkRevert(ctx, original, item); err != nil {
+			return err
 		}
 		item.Undo = original.ID
 		item.Title = fmt.Sprintf("Revert #%d · %s", original.ID, original.Title)
@@ -400,11 +449,19 @@ func (p *project) create(ctx context.Context, q Request, original *Review) error
 			for _, c := range original.Files {
 				item.Files = append(item.Files, Change{Path: c.Path, Before: c.After, After: c.Before, OldSize: c.Size, Size: c.OldSize})
 			}
-			data, err = p.blobs(ctx, original)
+			// Read the actual release and its first parent, even for a partial PR.
+			data, err = p.repo.reviewBlobs(ctx, original.Release, original.Files, true)
 			if err == nil {
+				scratch := make([]byte, 64<<10)
 				for i, c := range item.Files {
-					_, actual, _, e := v.live.read(c.Path, maxBatch, false)
-					if e != nil || actual != c.Before || !v.allowed(c.Path) {
+					if err := ctx.Err(); err != nil {
+						return err
+					}
+					if !v.allowed(c.Path) {
+						return stale(c.Path)
+					}
+					_, actual, _, e := v.live.readInto(c.Path, maxBatch, scratch, false)
+					if e != nil || actual != c.Before {
 						return stale(c.Path)
 					}
 					data[i] = contents{data[i].after, data[i].before}
@@ -414,7 +471,11 @@ func (p *project) create(ctx context.Context, q Request, original *Review) error
 		if err != nil {
 			return err
 		}
-		item.Commit, err = p.repo.snapshot(ctx, item, data, "", false)
+		reuse := 0
+		if item.Undo != 0 {
+			reuse = len(original.Release)
+		}
+		item.Commit, err = p.repo.snapshot(ctx, item, data, "", false, reuse)
 		if err != nil {
 			return err
 		}
@@ -427,7 +488,7 @@ func (p *project) create(ctx context.Context, q Request, original *Review) error
 func (p *project) preview(ctx context.Context, item *Review, path string) (string, error) {
 	for _, c := range item.Files {
 		if c.Path == path {
-			data, err := p.repo.reviewBlobs(ctx, item.Commit, []Change{c})
+			data, err := p.repo.reviewBlobs(ctx, item.Commit, []Change{c}, true)
 			if err != nil {
 				return "", err
 			}
@@ -435,8 +496,4 @@ func (p *project) preview(ctx context.Context, item *Review, path string) (strin
 		}
 	}
 	return "", errors.New("File not in review")
-}
-
-func (p *project) blobs(ctx context.Context, item *Review) ([]contents, error) {
-	return p.repo.reviewBlobs(ctx, item.Commit, item.Files)
 }

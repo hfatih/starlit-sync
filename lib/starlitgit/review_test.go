@@ -76,6 +76,17 @@ func (f *fixture) expect(root, name, content string) {
 func (f *fixture) call(q Request, fail bool) Reply {
 	f.t.Helper()
 	q.Test, q.Live = "test", "live"
+	// Mirror the GUI's binding to the displayed review or recovery journal.
+	if q.ID != 0 && q.Revision == 0 && q.Commit == "" {
+		p, err := f.s.project(q)
+		must(f.t, err)
+		if item := p.get(q.ID); item != nil {
+			q.Commit, q.Revision = item.Commit, len(item.History)
+			if q.Action == "recover" && p.Pending != nil {
+				q.Commit = p.Pending.Next
+			}
+		}
+	}
 	reply, err := f.s.Run(f.t.Context(), q)
 	if (err != nil) != fail {
 		f.t.Fatalf("%s: unexpected result: %v", q.Action, err)
@@ -248,7 +259,7 @@ func TestRecipientChangeAndNewSubfolder(t *testing.T) {
 		t.Fatal(files)
 	}
 	f.call(Request{Action: "create", Title: "new folder", Files: files}, false)
-	f.call(Request{Action: "approve", ID: 1}, false)
+	approved := f.call(Request{Action: "approve", ID: 1}, false).Items[0]
 	w, err := f.s.Config.Modify(func(cfg *config.Configuration) {
 		remote := protocol.DeviceID{1, 2, 3}
 		cfg.Devices = append(cfg.Devices, config.DeviceConfiguration{DeviceID: remote})
@@ -257,7 +268,7 @@ func TestRecipientChangeAndNewSubfolder(t *testing.T) {
 	})
 	must(t, err)
 	w.Wait()
-	_, err = f.s.Run(t.Context(), Request{Test: "test", Live: "live", Action: "publish", ID: 1, Confirm: "live"})
+	_, err = f.s.Run(t.Context(), Request{Test: "test", Live: "live", Action: "publish", ID: 1, Confirm: "live", Commit: approved.Commit, Revision: len(approved.History)})
 	if err == nil || !strings.Contains(err.Error(), "devices changed") {
 		t.Fatalf("new recipient not blocked: %v", err)
 	}

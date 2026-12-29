@@ -20,6 +20,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/syncthing/syncthing/lib/fs"
 )
 
 type repository struct {
@@ -83,7 +85,7 @@ type contents struct{ before, after []byte }
 
 // Import raw bytes, bypassing worktrees, end-of-line conversion and attributes.
 // Length-prefixed data and C-quoted paths keep file data out of Git commands.
-func (g repository) snapshot(ctx context.Context, p *Review, blobs []contents, parent string, publishing bool) (string, error) {
+func (g repository) snapshot(ctx context.Context, p *Review, blobs []contents, parent string, publishing bool, reuse int) (string, error) {
 	var parts []io.Reader
 	var stream strings.Builder
 	// A failed board write can leave a valid orphan ref for the same ID.
@@ -113,9 +115,9 @@ func (g repository) snapshot(ctx context.Context, p *Review, blobs []contents, p
 			}
 			if digest == "" {
 				fmt.Fprintf(&stream, "D %s\n", strconv.Quote(file.Path))
-			} else if publishing {
-				// The review already owns these verified objects in this repository.
-				fmt.Fprintf(&stream, "M 100644 %s %s\n", blobID(data, len(p.Commit)), strconv.Quote(file.Path))
+			} else if reuse != 0 {
+				// Release and revert snapshots reuse verified objects from this repository.
+				fmt.Fprintf(&stream, "M 100644 %s %s\n", blobID(data, reuse), strconv.Quote(file.Path))
 			} else {
 				fmt.Fprintf(&stream, "M 100644 inline %s\ndata %d\n", strconv.Quote(file.Path), len(data))
 				parts = append(parts, strings.NewReader(stream.String()), bytes.NewReader(data))
@@ -138,29 +140,36 @@ var errSnapshot = errors.New("Git snapshot does not match the reviewed file")
 
 // Read both versions in one Git process. Paths are single-line and blobs are
 // length-prefixed, so newlines and NULs inside file contents are unambiguous.
-func (g repository) reviewBlobs(ctx context.Context, commit string, files []Change) ([]contents, error) {
+func (g repository) reviewBlobs(ctx context.Context, commit string, files []Change, keep bool) ([]contents, error) {
 	if _, err := hex.DecodeString(commit); err != nil || (len(commit) != 40 && len(commit) != 64) || len(files) == 0 || len(files) > maxFiles {
 		return nil, errSnapshot
 	}
 	var input strings.Builder
 	remaining := int64(maxBatch)
+	seen := make(map[string]bool, len(files))
 	for _, c := range files {
-		if !valid(c.Path) || c.Before == c.After || c.OldSize < 0 || c.Size < 0 || c.OldSize > remaining || c.Size > remaining-c.OldSize {
+		key := fs.UnicodeLowercaseNormalized(c.Path)
+		if !valid(c.Path) || seen[key] || c.Before == c.After || c.OldSize < 0 || c.Size < 0 || c.OldSize > remaining || c.Size > remaining-c.OldSize {
 			return nil, errSnapshot
 		}
+		seen[key] = true
 		remaining -= c.OldSize + c.Size
-		if c.Before != "" {
-			fmt.Fprintf(&input, "%s^:%s\n", commit, c.Path)
-		}
-		if c.After != "" {
-			fmt.Fprintf(&input, "%s:%s\n", commit, c.Path)
-		}
+		fmt.Fprintf(&input, "%s^:%s\n%s:%s\n", commit, c.Path, commit, c.Path)
 	}
 	data := make([]contents, len(files))
 	err := g.blobBatch(ctx, input.String(), func(r *bufio.Reader) error {
-		read := func(digest string, size int64) ([]byte, error) {
-			if digest == "" && size == 0 {
+		read := func(spec, digest string, size int64) ([]byte, error) {
+			// Absence is part of the snapshot. A blank digest in the board
+			// must never turn a modification into a deletion or creation.
+			if digest == "" {
+				header, err := r.ReadSlice('\n')
+				if err != nil || size != 0 || string(header) != spec+" missing\n" {
+					return nil, errSnapshot
+				}
 				return nil, nil
+			}
+			if !keep {
+				return nil, verifyBlob(r, digest, size)
 			}
 			b, oid, err := readBlob(r, size)
 			if err != nil || len(oid) != len(commit) || sum(b) != digest {
@@ -170,10 +179,10 @@ func (g repository) reviewBlobs(ctx context.Context, commit string, files []Chan
 		}
 		for i, c := range files {
 			var err error
-			if data[i].before, err = read(c.Before, c.OldSize); err != nil {
+			if data[i].before, err = read(commit+"^:"+c.Path, c.Before, c.OldSize); err != nil {
 				return err
 			}
-			if data[i].after, err = read(c.After, c.Size); err != nil {
+			if data[i].after, err = read(commit+":"+c.Path, c.After, c.Size); err != nil {
 				return err
 			}
 		}
@@ -196,7 +205,7 @@ func (g repository) blobBatch(ctx context.Context, input string, consume func(*b
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	r := bufio.NewReader(out)
+	r := bufio.NewReaderSize(out, 128<<10) // also fits missing-object replies for long Windows paths
 	if err = consume(r); err == nil {
 		if _, e := r.ReadByte(); e != io.EOF {
 			err = errSnapshot
@@ -263,18 +272,22 @@ func (a *archive) backupFile(ctx context.Context, commit, path string) ([]byte, 
 // Verify the actual Git bytes without allocating a second copy of the file.
 func (a *archive) verifyBackup(ctx context.Context, path, digest string, size int64) error {
 	return a.blobBatch(ctx, historyRef+":"+path+"\n", func(r *bufio.Reader) error {
-		if _, _, err := blobHeader(r, size); err != nil {
-			return err
-		}
-		h := sha256.New()
-		if _, err := io.CopyN(h, r, size); err != nil {
-			return errSnapshot
-		}
-		if end, err := r.ReadByte(); err != nil || end != '\n' || hex.EncodeToString(h.Sum(nil)) != digest {
-			return errSnapshot
-		}
-		return nil
+		return verifyBlob(r, digest, size)
 	})
+}
+
+func verifyBlob(r *bufio.Reader, digest string, size int64) error {
+	if _, _, err := blobHeader(r, size); err != nil {
+		return err
+	}
+	h := sha256.New()
+	if _, err := io.CopyN(h, r, size); err != nil {
+		return errSnapshot
+	}
+	if end, err := r.ReadByte(); err != nil || end != '\n' || hex.EncodeToString(h.Sum(nil)) != digest {
+		return errSnapshot
+	}
+	return nil
 }
 
 func (g repository) diff(ctx context.Context, data contents) (string, error) {

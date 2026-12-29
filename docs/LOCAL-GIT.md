@@ -48,6 +48,14 @@ Install Git on the review machine and ensure `git --version` works on the PATH u
 
 ## Review and publish
 
+Approval checks the stored Git contents, files, exclusions, release branch and recipients. A regular PR checks the complete test source. A revert uses the published contents. Publication repeats the checks. After a comment, approval change, close or reopen in another tab, review the refreshed entry before acting again.
+
+**Revert a faulty release** by opening its published PR. An existing open or published revert is linked directly. Check the inverse diff and deletion count, approve, then choose **Publish revert**. The original recipients must match. A later release touching any of the same paths blocks the revert even if the bytes match again. Undo faulty releases newest first using their own revert requests. To retain newer edits to the same file, prepare a correction on test and submit the desired lines in a new PR. Unrelated releases remain intact.
+
+New releases remember local permission bits for deleted files. Recreating a file deleted by an older release requests owner-only read and write permissions when no mode was recorded. Ownership and ACLs are outside the snapshot.
+
+**Local API change** · Refresh open browser tabs after upgrading. Clients of `/rest/starlit/review` must send the displayed item's `history.length` as `revision` and its `commit` for item previews, comments, approval, withdrawal, close, reopen, publish and rollback. Issue commits are empty. Recovery uses the pending item's revision and `pending.next` as the commit. Refresh the list on conflict and inspect the current entry before acting.
+
 1. Choose **Local Git**, select the folders and compare. Optionally scope the scan to a subfolder. Click a **filename** to choose individual changes. The checkbox next to the filename selects the entire file.
 2. If five adjacent settings changed in `server.cfg`, tick just the row from `port 3010` to `port 3020`. Check that the counter shows **1 / 5** and use **Preview selected changes**. Add a title, test notes and an optional issue link. Open a pull request. Git stores the release file before and after applying only the selected lines, including any secrets in those versions.
 3. Leave the request open, comment, close, reopen or approve it. Reselect the same folder pair to revisit reviews. Approval is a manual test attestation by someone with GUI access. The workflow does not implement separate reviewer accounts or verify that a game server ran the files.

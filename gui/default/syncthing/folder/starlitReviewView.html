@@ -23,9 +23,13 @@
         <div class="alert alert-info" role="status" ng-if="git.message">{{git.message | translate}}</div>
         <div class="alert alert-warning" ng-if="git.board.pending">
           <p translate>An interrupted release needs recovery. Keep the release folder paused. Type its ID to restore the previous files.</p>
+          <details ng-if="git.pendingItem">
+            <summary>#{{git.pendingItem.id}} · {{git.pendingItem.title}} · {{git.pendingItem.files.length}} <span translate>Files</span></summary>
+            <div ng-repeat="file in git.pendingItem.files track by file.path"><code ng-bind="file.path"></code></div>
+          </details>
           <code>{{git.live}}</code>
           <input class="form-control" aria-label="{{'Release folder ID' | translate}}" ng-model="git.confirm">
-          <button class="btn btn-warning" ng-click="git.act('recover')" ng-disabled="git.confirm !== git.live" translate>Recover release</button>
+          <button class="btn btn-warning" ng-click="git.act('recover')" ng-disabled="!git.pendingItem || git.confirm !== git.live" translate>Recover release</button>
         </div>
 
         <div ng-if="(git.ready() || git.canBackUp()) && !git.board.pending">
@@ -114,11 +118,15 @@
               <code title="{{git.item.commit}}" ng-if="git.item.commit">{{git.item.commit | limitTo:8}}</code>
               <button class="btn btn-link" ng-if="git.item.issue" ng-click="git.show(git.board.items[git.item.issue - 1])"><span translate>Issue</span> #{{git.item.issue}}</button>
               <button class="btn btn-link" ng-if="git.item.undo" ng-click="git.show(git.board.items[git.item.undo - 1])"><span translate>Reverts</span> #{{git.item.undo}}</button>
+              <button class="btn btn-link" ng-if="git.reverts[git.item.id]" ng-click="git.show(git.reverts[git.item.id])"><span translate>Revert request</span> #{{git.reverts[git.item.id].id}} · {{git.states[git.reverts[git.item.id].state] | translate}}</button>
             </div>
+            <p ng-if="git.item.undo && (git.item.state === 'open' || git.item.state === 'approved')" class="alert alert-warning" translate>This revert restores the previous release contents. Test files are unchanged. Review any deletions before approval.</p>
             <p ng-if="git.item.release"><span translate>Release commit</span> <code>{{git.item.release}}</code></p>
             <div ng-if="git.item.files" class="review-target">
               <small translate>Release devices</small>
               <strong>{{git.names(git.item) || ('Local folder only' | translate)}}</strong>
+              <span>{{git.item.files.length}} <span translate>Files</span></span>
+              <strong class="removed" ng-if="git.deleteCount">{{git.deleteCount}} <span translate>file deletions</span></strong>
               <span ng-if="git.configCount"><span class="fas fa-sliders"></span> {{git.configCount}} <span translate>configuration files</span></span>
             </div>
           </div>
@@ -232,15 +240,15 @@
               <button class="btn btn-default" ng-if="git.item.state === 'closed'" ng-click="git.act('reopen')" translate>Reopen</button>
               <button class="btn btn-primary" ng-if="git.item.files && git.item.state === 'open'" ng-click="git.act('approve')" translate>Tested · Approve</button>
               <button class="btn btn-default" ng-if="git.item.state === 'approved'" ng-click="git.act('hold')" translate>Withdraw approval</button>
-              <button class="btn btn-default" ng-if="git.item.state === 'published'" ng-click="git.act('rollback')" translate>Open revert request</button>
+              <button class="btn btn-default" ng-if="git.item.state === 'published' && !git.reverts[git.item.id]" ng-click="git.act('rollback')" translate>Open revert request</button>
             </div>
             <div class="review-confirm" ng-if="git.item.state === 'approved'">
               <p translate>Only these files will change. Syncthing will resume after verification. Type the release folder ID to continue.</p>
-              <label ng-if="git.needsDelete"><input type="checkbox" ng-model="git.deletes"> <span translate>Confirm the listed deletions</span></label>
+              <label ng-if="git.deleteCount"><input type="checkbox" ng-model="git.deletes"> <span translate>Confirm the listed deletions</span> ({{git.deleteCount}})</label>
               <div class="review-line">
                 <code>{{git.live}}</code>
                 <input id="review-confirm" class="form-control" autocomplete="off" ng-model="git.confirm" aria-label="{{'Release folder ID' | translate}}">
-                <button class="btn btn-primary" ng-disabled="git.live !== git.confirm || (git.needsDelete && !git.deletes)" ng-click="git.act('publish')" translate>Publish selected files</button>
+                <button class="btn btn-primary" ng-disabled="git.live !== git.confirm || (git.deleteCount && !git.deletes)" ng-click="git.act('publish')" ng-bind="(git.item.undo ? 'Publish revert' : 'Publish selected files') | translate"></button>
               </div>
             </div>
           </div>

@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/syncthing/syncthing/lib/config"
 )
@@ -66,35 +67,48 @@ func (p *project) pause(want bool) error {
 	return p.cfg.Save()
 }
 
-func (c Change) matchesSource(f folder) bool {
+func (c Change) matchesSource(f folder, scratch []byte) bool {
 	expected := c.After
 	if len(c.Lines) > 0 {
 		expected = c.Source
 	}
-	_, actual, _, err := f.read(c.Path, maxBatch, false)
+	_, actual, _, err := f.readInto(c.Path, maxBatch, scratch, false)
 	return err == nil && actual == expected
 }
 
-func (p *project) check(item *Review, v pair) ([]os.FileMode, error) {
-	modes := make([]os.FileMode, len(item.Files))
+func (p *project) check(ctx context.Context, item *Review, v pair, modes []os.FileMode) error {
+	scratch := make([]byte, 64<<10)
 	for i, c := range item.Files {
-		if !v.allowed(c.Path) || (item.Undo == 0 && !c.matchesSource(v.test)) {
-			return nil, stale(c.Path)
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		_, digest, _, err := v.live.read(c.Path, maxBatch, false)
+		if !v.allowed(c.Path) || (item.Undo == 0 && !c.matchesSource(v.test, scratch)) {
+			return stale(c.Path)
+		}
+		_, digest, _, err := v.live.readInto(c.Path, maxBatch, scratch, false)
 		if err != nil || digest != c.Before {
-			return nil, stale(c.Path)
+			return stale(c.Path)
+		}
+		if modes == nil {
+			continue
 		}
 		info, err := v.live.stat(c.Path)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		modes[i] = 0644
 		if info != nil {
 			modes[i] = info.Mode().Perm()
+		} else if item.Undo != 0 {
+			// A legacy release did not persist deleted permissions. Do not
+			// grant other users access to a restored private file by default.
+			modes[i] = 0600
+			if mode, ok := p.get(item.Undo).DeletedModes[c.Path]; ok {
+				modes[i] = mode.Perm()
+			}
 		}
 	}
-	return modes, nil
+	return nil
 }
 
 func (p *project) releaseHead(ctx context.Context) (string, error) {
@@ -102,27 +116,49 @@ func (p *project) releaseHead(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(current)), err
 }
 
-func (p *project) publish(ctx context.Context, item *Review, ready func(string) error) (string, error) {
-	v, err := p.open()
-	if err != nil {
-		return "", err
-	}
-	_, err = p.check(item, v)
-	v.close()
-	if err != nil {
-		return "", err
-	}
-	data, err := p.blobs(ctx, item)
-	if err != nil {
-		return "", err
-	}
-	// Detect divergence before writing files, not only at the final CAS.
+func (p *project) verifyHead(ctx context.Context) error {
 	head, err := p.releaseHead(ctx)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if head != p.Head {
-		return "", errors.New("Release history and the review board do not match")
+		return errors.New("Release history and the review board do not match")
+	}
+	return nil
+}
+
+func (p *project) preflight(ctx context.Context, item *Review, keep bool) ([]contents, error) {
+	if !slices.Equal(item.Recipients, recipients(p.to)) {
+		return nil, errors.New("Release devices changed. Open a new review.")
+	}
+	if item.Undo != 0 {
+		if err := p.checkRevert(ctx, p.get(item.Undo), item); err != nil {
+			return nil, err
+		}
+	}
+	v, err := p.open()
+	if err != nil {
+		return nil, err
+	}
+	err = p.check(ctx, item, v, nil)
+	v.close()
+	if err != nil {
+		return nil, err
+	}
+	data, err := p.repo.reviewBlobs(ctx, item.Commit, item.Files, keep)
+	if err != nil {
+		return nil, err
+	}
+	if err = p.verifyHead(ctx); err != nil {
+		return nil, err
+	}
+	return data, ctx.Err()
+}
+
+func (p *project) publish(ctx context.Context, item *Review, ready func(string) error) (string, error) {
+	data, err := p.preflight(ctx, item, true)
+	if err != nil {
+		return "", err
 	}
 	// Reading a large PR can take time. Check the current sync state before
 	// creating the release ref and pausing the destination.
@@ -136,8 +172,11 @@ func (p *project) publish(ctx context.Context, item *Review, ready func(string) 
 	if err = ctx.Err(); err != nil {
 		return "", err
 	}
-	next, err := p.repo.snapshot(ctx, item, data, p.Head, true)
+	next, err := p.repo.snapshot(ctx, item, data, p.Head, true, len(item.Commit))
 	if err != nil {
+		return "", err
+	}
+	if err = ctx.Err(); err != nil {
 		return "", err
 	}
 	if err = p.pause(true); err != nil {
@@ -146,8 +185,14 @@ func (p *project) publish(ctx context.Context, item *Review, ready func(string) 
 	// Never resume automatically if there is an unresolved partial write.
 	if err = p.guarded(func() error { return p.apply(ctx, item, data, next) }); err != nil {
 		if p.Pending != nil {
-			if e := p.recover(context.WithoutCancel(ctx)); e != nil {
+			finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+			defer cancel()
+			warning, e := p.recover(finish, data)
+			if e != nil {
 				return "", fmt.Errorf("Release interrupted. Keep the folder paused until recovery: %w", e)
+			}
+			if warning != "" {
+				return "", errors.New(warning)
 			}
 		} else if e := p.pause(false); e != nil {
 			return "", e
@@ -166,8 +211,11 @@ func (p *project) apply(ctx context.Context, item *Review, data []contents, next
 		return err
 	}
 	defer v.close()
-	modes, err := p.check(item, v)
-	if err != nil {
+	modes := make([]os.FileMode, len(item.Files))
+	if err = p.check(ctx, item, v, modes); err != nil {
+		return err
+	}
+	if err = p.verifyHead(ctx); err != nil {
 		return err
 	}
 	p.Pending = &Journal{Test: p.from.ID, Live: p.to.ID, ID: item.ID, Modes: modes, Next: next}
@@ -198,12 +246,21 @@ func (p *project) apply(ctx context.Context, item *Review, data []contents, next
 	p.Head = next
 	p.Pending = nil
 	item.Release = next
+	for i, c := range item.Files {
+		if c.After == "" {
+			if item.DeletedModes == nil {
+				item.DeletedModes = make(map[string]os.FileMode)
+			}
+			item.DeletedModes[c.Path] = modes[i]
+		}
+	}
 	item.State = "published"
 	item.record("publish", "")
 	if err = p.save(); err != nil {
 		p.Pending = pending
 		p.Head = oldHead
 		item.Release = ""
+		item.DeletedModes = nil
 		item.State = "approved"
 		item.History = item.History[:len(item.History)-1]
 		return err
@@ -219,18 +276,19 @@ func (p *project) verifyBatch(ctx context.Context, item *Review, publishing bool
 		return err
 	}
 	defer v.close()
+	scratch := make([]byte, 64<<10)
 	for _, c := range item.Files {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !v.allowed(c.Path) || (publishing && item.Undo == 0 && !c.matchesSource(v.test)) {
+		if !v.allowed(c.Path) || (publishing && item.Undo == 0 && !c.matchesSource(v.test, scratch)) {
 			return stale(c.Path)
 		}
 		want := c.Before
 		if publishing {
 			want = c.After
 		}
-		if _, actual, _, err := v.live.read(c.Path, maxBatch, false); err != nil || actual != want {
+		if _, actual, _, err := v.live.readInto(c.Path, maxBatch, scratch, false); err != nil || actual != want {
 			return stale(c.Path)
 		}
 	}
@@ -238,19 +296,22 @@ func (p *project) verifyBatch(ctx context.Context, item *Review, publishing bool
 }
 
 // Restore only known before/after states. Never overwrite a third-party edit.
-func (p *project) recover(ctx context.Context) error {
-	if err := p.guarded(func() error { return p.restore(ctx) }); err != nil {
-		return err
+func (p *project) recover(ctx context.Context, data []contents) (string, error) {
+	if err := p.guarded(func() error { return p.restore(ctx, data) }); err != nil {
+		return "", err
 	}
-	return p.pause(false)
+	if err := p.pause(false); err != nil {
+		return "Previous files restored. Check the release folder and resume sync manually.", nil
+	}
+	return "", nil
 }
 
-func (p *project) restore(ctx context.Context) error {
+func (p *project) restore(ctx context.Context, data []contents) error {
 	if (p.Pending.Test != "" && p.Pending.Test != p.from.ID) || (p.Pending.Live != "" && p.Pending.Live != p.to.ID) {
 		return errors.New("Release folder configuration changed")
 	}
 	item := p.get(p.Pending.ID)
-	if item == nil || item.State != "approved" || p.Pending.Next == "" || len(p.Pending.Modes) != len(item.Files) {
+	if item == nil || item.State != "approved" || p.Pending.Next == "" || p.Pending.Next == p.Head || len(item.Files) == 0 || len(p.Pending.Modes) != len(item.Files) {
 		return errors.New("Incomplete recovery journal")
 	}
 	if !slices.Equal(item.Recipients, recipients(p.to)) {
@@ -269,17 +330,25 @@ func (p *project) restore(ctx context.Context) error {
 		return err
 	}
 	defer v.close()
-	data, err := p.blobs(ctx, item)
-	if err != nil {
-		return err
+	// In-process recovery already owns the verified before/after bytes.
+	// After a restart, read the exact interrupted release from its journal.
+	if data == nil {
+		data, err = p.repo.reviewBlobs(ctx, p.Pending.Next, item.Files, true)
+		if err != nil {
+			return err
+		}
 	}
 	// Check the entire set before touching even the first file.
 	var revert []int
+	scratch := make([]byte, 64<<10)
 	for i, c := range item.Files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if !v.allowed(c.Path) {
 			return stale(c.Path)
 		}
-		_, actual, _, e := v.live.read(c.Path, maxBatch, false)
+		_, actual, _, e := v.live.readInto(c.Path, maxBatch, scratch, false)
 		if e != nil {
 			return e
 		}
@@ -310,6 +379,9 @@ func (p *project) restore(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+	}
+	if err = p.verifyHead(ctx); err != nil {
+		return err
 	}
 	p.Pending = nil
 	item.State = "open"

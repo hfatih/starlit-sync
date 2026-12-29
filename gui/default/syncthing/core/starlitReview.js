@@ -125,6 +125,11 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
     }
     function setBoard(data) {
         vm.board = data;
+        vm.pendingItem = data.pending && data.items[data.pending.id - 1];
+        vm.reverts = Object.create(null);
+        data.items.forEach(function (item) {
+            if (item.undo && item.state !== 'closed') { vm.reverts[item.undo] = item; }
+        });
         vm.requests = data.items.filter(function (i) { return i.files; }).reverse();
         vm.issues = data.items.filter(function (i) { return !i.files; }).reverse();
     }
@@ -149,15 +154,18 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
                 vm.snapshot = vm.archive = null;
                 vm.message = 'Check the test file and refresh backup history before restoring again.';
             }
-            if (action === 'publish' || action === 'recover') {
-                // A failed request can still have triggered rollback or left
-                // a recovery journal. Reload state without retrying the write.
-                resetFiles();
-                vm.switchTab('reviews');
+            if (!history && request.id) {
+                // A different tab can change approval or create a revert. Read
+                // the board once, without replaying a possibly completed write.
+                if (action === 'publish' || action === 'recover') { resetFiles(); }
+                vm.switchTab(vm.tab === 'issues' ? 'issues' : 'reviews');
                 return $http.post(urlbase + '/starlit/review', {action: 'list', test: request.test, live: request.live}).then(function (res) {
                     setBoard(res.data);
                     var item = res.data.items[request.id - 1];
-                    if (!res.data.pending && item) { vm.show(item); }
+                    if (!res.data.pending && item) {
+                        vm.show(item);
+                        if (action === 'comment' && item.history.length === request.revision) { vm.comment = request.note; }
+                    }
                 }, function () {
                     setBoard({items: []});
                     vm.message = 'Refresh to check release status before trying again.';
@@ -200,7 +208,7 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
     vm.show = function (item) {
         vm.switchTab(item.files ? 'reviews' : 'issues');
         vm.item = item;
-        vm.needsDelete = (item.files || []).some(vm.isDelete);
+        vm.deleteCount = (item.files || []).filter(vm.isDelete).length;
         vm.configCount = (item.files || []).filter(vm.configFile).length;
     };
     vm.inspect = function (f) {
@@ -213,7 +221,7 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
                 displayPreview(data.file, data);
             });
         }
-        var args = vm.item ? {id: vm.item.id, commit: vm.item.commit, path: f.path} : {files: [f]};
+        var args = vm.item ? {id: vm.item.id, commit: vm.item.commit, revision: vm.item.history.length, path: f.path} : {files: [f]};
         call('preview', args, function (data) { displayPreview(f, data); });
     };
     function displayPreview(f, data) {
@@ -269,12 +277,15 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         });
     };
     vm.act = function (action) {
-        var id = action === 'recover' ? vm.board.pending.id : vm.item.id;
-        var commit = action === 'recover' ? vm.board.pending.next : vm.item.commit;
-        call(action, {id: id, commit: commit, note: vm.comment || '', confirm: vm.confirm || '', deletes: !!vm.deletes}, function (data) {
+        var item = action === 'recover' ? vm.pendingItem : vm.item;
+        if (!item) { return; }
+        var commit = action === 'recover' ? vm.board.pending.next : item.commit;
+        call(action, {id: item.id, commit: commit, revision: item.history.length,
+            note: vm.comment || '', confirm: vm.confirm || '', deletes: !!vm.deletes}, function (data) {
             if (action === 'publish' || action === 'recover') { resetFiles(); }
-            vm.show(data.items[action === 'rollback' ? data.items.length - 1 : id - 1]);
+            vm.show(data.items[action === 'rollback' ? data.items.length - 1 : item.id - 1]);
             if (action === 'publish') { vm.message = 'Saved in the release folder. Check device sync status for delivery.'; }
+            if (action === 'recover') { vm.message = 'Previous files restored. The review needs a new approval.'; }
         });
     };
     resetFiles();
