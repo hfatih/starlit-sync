@@ -2,6 +2,10 @@
 
 [Türkçe kullanım](LOCAL-GIT.tr.md)
 
+In a changed `.cfg` block, Starlit matches settings by key. Unmatched, repeated or reordered rows may appear as separate removals and additions. To rename a setting, select both the removal and the addition. Filtering preserves your selections. Use **Show all selections** to review hidden files. Opening a PR displays its complete file list.
+
+Only one publish, interrupted release recovery or restore to test can run at a time. Compare again if folder settings change.
+
 ## Automatic backups without a pull request
 
 1. Ensure Git is on the review machine's PATH. On Windows, make sure `K:\FivemYedek` exists and is writable. There is no drive fallback.

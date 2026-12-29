@@ -32,6 +32,10 @@ Geri yüklemeden önce Starlit mevcut dosyayı Git’e kaydeder ve doğrular. Ö
 
 ## Örnek aktarım
 
+Bir `.cfg` değişiklik bloğunda Starlit önce ayar adlarını karşılaştırır. Eşleşmeyen, tekrarlanan veya sırası değişen satırlar ayrı ekleme ve silme olarak görünebilir. Bir ayarın adını değiştirirken eski satırın silinmesini ve yenisinin eklenmesini birlikte seç. Arama, seçimlerini kaldırmaz. Görünmeyen seçimler için **Tüm seçimleri göster** bölümünü aç. PR açıldığında tüm dosyalar filtre uygulanmadan gösterilir.
+
+Gönderim, kesintiye uğramış gönderimi kurtarma ve test klasörüne geri yükleme işlemlerinden aynı anda yalnızca biri çalışır. İşlem sürerken klasör ayarları değişirse dosyaları yeniden karşılaştır.
+
 Testte `server.cfg` içinde yan yana beş ayar değişti. Bir de `bekle.lua` düzenlendi. Şimdilik yalnızca `port 3010` satırını `port 3020` olarak yayımlamak istiyorsun.
 
 1. **Yerel Git** ekranında test ile gönderim klasörlerini seç. **Klasörleri karşılaştır** düğmesine bas. Büyük ağaçlar için `resources/cars` gibi bir alt klasör seçebilirsin.

@@ -130,6 +130,9 @@ func (g repository) diff(ctx context.Context, data contents) (string, error) {
 }
 
 func (g repository) diffContext(ctx context.Context, data contents, lines string) (string, error) {
+	if bytes.Equal(data.before, data.after) {
+		return "", nil
+	}
 	for _, b := range [][]byte{data.before, data.after} {
 		if len(b) > 512<<10 || !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
 			return "", nil

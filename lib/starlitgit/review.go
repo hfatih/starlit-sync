@@ -112,8 +112,8 @@ func realPath(path string) (string, error) {
 
 func overlaps(a, b string) bool {
 	sep := string(filepath.Separator)
-	a = fs.UnicodeLowercaseNormalized(filepath.Clean(a) + sep)
-	b = fs.UnicodeLowercaseNormalized(filepath.Clean(b) + sep)
+	a = fs.UnicodeLowercaseNormalized(strings.TrimSuffix(filepath.Clean(a), sep) + sep)
+	b = fs.UnicodeLowercaseNormalized(strings.TrimSuffix(filepath.Clean(b), sep) + sep)
 	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
 }
 
@@ -275,7 +275,7 @@ func (s *Service) Run(ctx context.Context, q Request) (Reply, error) {
 				return res, e
 			}
 			if q.Files[0].Lines == nil {
-				res.Edits, err = p.repo.edits(ctx, blobs[0])
+				res.Edits, err = p.repo.edits(ctx, blobs[0], q.Files[0].Path)
 			} else {
 				err = p.repo.prepareLines(ctx, q.Files, blobs)
 			}

@@ -83,7 +83,7 @@ func TestIndividualEdits(t *testing.T) {
 		{"set a 0\nset b 0\nset c 0\n", "set a 1\nset c 1\n", []int{2}, "set a 0\nset b 0\nset c 1\n"},
 	} {
 		data := contents{[]byte(tc.before), []byte(tc.after)}
-		edits, err := p.repo.edits(t.Context(), data)
+		edits, err := p.repo.edits(t.Context(), data, "")
 		must(t, err)
 		var ids []string
 		for _, i := range tc.selected {

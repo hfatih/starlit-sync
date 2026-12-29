@@ -15,7 +15,10 @@ import (
 
 	"github.com/syncthing/syncthing/lib/config"
 	"github.com/syncthing/syncthing/lib/events"
+	"github.com/syncthing/syncthing/lib/osutil"
 )
+
+const enabledMarker = "enabled\n"
 
 // History runs with the sync engine, independently of browser and review sessions.
 type History struct {
@@ -72,10 +75,27 @@ func (a *archive) enabled() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if !info.Mode().IsRegular() {
+	if !info.Mode().IsRegular() || info.Size() != int64(len(enabledMarker)) {
+		return false, errors.New("Invalid backup setting")
+	}
+	raw, err := os.ReadFile(a.marker)
+	if err != nil {
+		return false, err
+	}
+	if string(raw) != enabledMarker {
 		return false, errors.New("Invalid backup setting")
 	}
 	return true, nil
+}
+
+func (a *archive) enable() error {
+	w, err := osutil.CreateAtomic(a.marker)
+	if err != nil {
+		return err
+	}
+	// AtomicWriter reports any write failure on Close.
+	w.Write([]byte(enabledMarker))
+	return w.Close()
 }
 
 func (h *History) prepare(a *archive) error {
@@ -90,6 +110,24 @@ func (h *History) prepare(a *archive) error {
 			return errors.New("Invalid Git storage directory")
 		}
 	}
+	if err := h.checkLayout(a); err != nil {
+		return err
+	}
+	a.binary, err = exec.LookPath("git")
+	if err != nil {
+		return errors.New("Git is required on this device. Install Git and restart Starlit Sync.")
+	}
+	return nil
+}
+
+// Also check the local marker before disabling backups with the disk offline.
+func (h *History) checkLayout(a *archive) error {
+	data, err := realPath(h.data)
+	if err != nil {
+		return err
+	}
+	marker := filepath.Join(data, filepath.Base(a.marker))
+	home := filepath.Join(h.root, "StarlitSync")
 	for id, f := range h.cfg.Folders() {
 		if f.FilesystemType != config.FilesystemTypeBasic {
 			continue
@@ -98,13 +136,9 @@ func (h *History) prepare(a *archive) error {
 		if real, e := realPath(path); e == nil {
 			path = real
 		}
-		if overlaps(path, home) || overlaps(path, a.marker) || id != a.cfg.ID && overlaps(path, a.path) {
+		if overlaps(path, home) || overlaps(path, marker) || id != a.cfg.ID && overlaps(path, a.path) {
 			return errors.New("Keep the test folder, backups and other shares separate")
 		}
-	}
-	a.binary, err = exec.LookPath("git")
-	if err != nil {
-		return errors.New("Git is required on this device. Install Git and restart Starlit Sync.")
 	}
 	return nil
 }
@@ -118,8 +152,24 @@ func (h *History) Serve(ctx context.Context) error {
 	defer pulse.Stop()
 	full := time.NewTicker(5 * time.Minute)
 	defer full.Stop()
+	// Drain events while Git is busy. Only one sweep owns a batch at a time.
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	batches := make(chan map[string]map[string]bool)
+	go func() {
+		defer close(done)
+		h.sweep(ctx, nil)
+		for batch := range batches {
+			h.sweep(ctx, batch)
+		}
+	}()
+	defer func() {
+		cancel()
+		close(batches)
+		<-done
+	}()
 	pending := make(map[string]map[string]bool)
-	h.sweep(ctx, nil)
+	fullPending := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -130,7 +180,7 @@ func (h *History) Serve(ctx context.Context) error {
 			}
 			d, _ := ev.Data.(map[string]any)
 			id, _ := d["folder"].(string)
-			if id == "" {
+			if id == "" || fullPending || pending[id]["."] {
 				continue
 			}
 			if pending[id] == nil {
@@ -138,22 +188,31 @@ func (h *History) Serve(ctx context.Context) error {
 			}
 			names, _ := d["filenames"].([]string)
 			if len(names) == 0 {
-				pending[id]["."] = true
+				pending[id] = map[string]bool{".": true}
 			}
 			for _, n := range names {
-				if len(pending[id]) >= maxEntries {
-					pending[id]["."] = true
+				if len(pending[id]) >= maxEntries || n == "." || strings.EqualFold(n, ".stignore") {
+					pending[id] = map[string]bool{".": true}
 					break
 				}
 				pending[id][filepath.ToSlash(n)] = true
 			}
+			continue
 		case <-pulse.C:
-			if len(pending) > 0 {
-				h.sweep(ctx, pending)
-				clear(pending)
-			}
+			// Dispatch changes collected since the previous pulse.
 		case <-full.C:
-			h.sweep(ctx, nil)
+			fullPending = true
+			pending = nil
+		}
+		if !fullPending && len(pending) == 0 {
+			continue
+		}
+		select {
+		case batches <- pending:
+			pending = make(map[string]map[string]bool)
+			fullPending = false
+		default:
+			// Retry on the next pulse with all intervening changes.
 		}
 	}
 }

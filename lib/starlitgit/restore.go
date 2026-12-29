@@ -12,8 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/syncthing/syncthing/lib/config"
 )
 
 type HistoryRequest struct {
@@ -64,6 +62,9 @@ func (h *History) Run(ctx context.Context, q HistoryRequest) (HistoryReply, erro
 		return res, err
 	}
 	if q.Action == "disable" && res.Enabled {
+		if err = h.checkLayout(a); err != nil {
+			return res, err
+		}
 		if err = os.Remove(a.marker); err != nil {
 			return res, err
 		}
@@ -76,7 +77,7 @@ func (h *History) Run(ctx context.Context, q HistoryRequest) (HistoryReply, erro
 		}
 		return res, err
 	}
-	if q.Action == "enable" {
+	if q.Action == "enable" && !res.Enabled {
 		if err = a.init(ctx); err != nil {
 			return res, err
 		}
@@ -86,12 +87,15 @@ func (h *History) Run(ctx context.Context, q HistoryRequest) (HistoryReply, erro
 		if err = h.capture(ctx, a, nil, "Initial backup"); err != nil {
 			return res, err
 		}
-		if err = os.WriteFile(a.marker, []byte("enabled\n"), 0600); err != nil {
+		if err = a.enable(); err != nil {
 			return res, err
 		}
 		res.Enabled = true
-	} else if _, err = os.Stat(filepath.Join(a.dir, "HEAD")); err != nil {
-		if errors.Is(err, os.ErrNotExist) && !res.Enabled && (q.Action == "history" || q.Action == "disable") {
+	} else if info, e := os.Lstat(filepath.Join(a.dir, "HEAD")); e != nil || !info.Mode().IsRegular() {
+		if q.Action == "history" || q.Action == "disable" {
+			if res.Enabled || !errors.Is(e, os.ErrNotExist) {
+				res.Problem = "Backup archive is unavailable"
+			}
 			return res, nil
 		}
 		return res, errors.New("Backup archive is unavailable")
@@ -172,6 +176,11 @@ func (a *archive) list(ctx context.Context, q HistoryRequest, res *HistoryReply)
 	}
 	out, err := a.run(ctx, nil, args...)
 	if err != nil {
+		// Keep the stop control available even when Git cannot read the log.
+		if q.Path == "" && (q.Action == "history" || q.Action == "disable") && ctx.Err() == nil {
+			res.Problem = "Backup archive is unavailable"
+			return nil
+		}
 		return err
 	}
 	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
@@ -219,7 +228,7 @@ func (h *History) restore(ctx context.Context, a *archive, f folder, q HistoryRe
 		}
 	}
 	if !q.Whole {
-		edits, e := a.edits(ctx, data)
+		edits, e := a.edits(ctx, data, q.Path)
 		if e != nil {
 			return res, e
 		}
@@ -247,7 +256,7 @@ func (h *History) restore(ctx context.Context, a *archive, f folder, q HistoryRe
 	cfg := h.cfg.Subscribe(guard)
 	defer h.cfg.Unsubscribe(guard)
 	current, _, ok := cfg.Folder(q.Test)
-	if !ok || current.Path != a.cfg.Path || current.Type != a.cfg.Type || current.Paused || current.FilesystemType != config.FilesystemTypeBasic {
+	if !ok || current.Paused || !sameFolder(current, a.cfg) {
 		return res, errors.New("Test folder configuration changed")
 	}
 	if err = h.prepare(a); err != nil {
@@ -274,13 +283,23 @@ func (h *History) restore(ctx context.Context, a *archive, f folder, q HistoryRe
 			}
 		}
 	}
+	// The pre-restore snapshot can take time. Re-open to recheck the folder
+	// target and current ignore rules even when restoring a missing file.
+	target, err := openFolder(current, a.path)
+	if err != nil {
+		return res, err
+	}
+	defer target.root.Close()
+	if !target.allowed(q.Path) {
+		return res, errors.New("Invalid or excluded selection")
+	}
 	if err = ctx.Err(); err != nil {
 		return res, err
 	}
-	if err = f.replace(q.Path, before, after, data.after, mode); err != nil {
+	if err = target.replace(q.Path, before, after, data.after, mode); err != nil {
 		return res, err
 	}
-	if _, digest, _, e := f.read(q.Path, maxBatch, false); e != nil || digest != after {
+	if _, digest, _, e := target.read(q.Path, maxBatch, false); e != nil || digest != after {
 		return res, stale(q.Path)
 	}
 	if err = h.capture(ctx, a, map[string]bool{q.Path: true}, "Restored version"); err != nil {

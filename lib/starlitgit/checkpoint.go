@@ -28,12 +28,17 @@ func (a *archive) head(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-func (a *archive) tree(ctx context.Context, rev string) (map[string]string, error) {
+func (a *archive) tree(ctx context.Context, rev string, paths ...string) (map[string]string, error) {
 	entries := make(map[string]string)
 	if rev == "" {
 		return entries, nil
 	}
-	out, err := a.run(ctx, nil, "ls-tree", "-r", "-z", rev)
+	args := []string{"ls-tree", "-r", "-z", rev}
+	if len(paths) > 0 {
+		args = append(args, "--")
+		args = append(args, paths...)
+	}
+	out, err := a.run(ctx, nil, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -121,28 +126,38 @@ func (a *archive) files(ctx context.Context, f folder) ([]string, int, error) {
 	return paths, skipped, err
 }
 
-// Existing file edits need no directory walk. Reconcile the file list on
-// creation, deletion or type changes, and on the periodic full scan.
-func (a *archive) selection(ctx context.Context, f folder, previous map[string]string, changed map[string]bool, skipped int) ([]string, int, bool, error) {
-	if len(changed) > 0 {
-		paths := make([]string, 0, len(changed))
-		for path := range changed {
-			if previous[path] == "" || !f.allowed(path) {
-				break
-			}
-			info, err := f.stat(path)
-			if err != nil || info == nil || info.Size() > maxBatch {
-				break
-			}
-			paths = append(paths, path)
-		}
-		if len(paths) == len(changed) {
-			sort.Strings(paths)
-			return paths, skipped, false, nil
-		}
+// Restrict small batches to literal paths. Leave room for Git's options and
+// quoting on Windows. Larger batches can still skip the directory walk.
+func lookupPaths(changed map[string]bool) []string {
+	if len(changed) > 64 {
+		return nil
 	}
-	paths, skipped, err := a.files(ctx, f)
-	return paths, skipped, true, err
+	var paths []string
+	budget := 12000
+	for path := range changed {
+		budget -= len(path) + 3
+		if budget < 0 || !valid(path) {
+			return nil
+		}
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+func existingEdits(f folder, previous map[string]string, changed map[string]bool) []string {
+	paths := make([]string, 0, len(changed))
+	for path := range changed {
+		if previous[path] == "" || !f.allowed(path) {
+			return nil
+		}
+		info, err := f.stat(path)
+		if err != nil || info == nil || info.Size() > maxBatch {
+			return nil
+		}
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	return paths
 }
 
 // The import stream stays on the backup volume. Reuse Git objects for unchanged
@@ -152,13 +167,29 @@ func (a *archive) checkpoint(ctx context.Context, f folder, changed map[string]b
 	if err != nil {
 		return 0, err
 	}
-	previous, err := a.tree(ctx, head)
+	if head == "" {
+		if enabled, err := a.enabled(); err != nil || enabled {
+			return 0, errors.New("Backup archive is unavailable")
+		}
+	}
+	lookup := lookupPaths(changed)
+	previous, err := a.tree(ctx, head, lookup...)
 	if err != nil {
 		return 0, err
 	}
-	paths, skipped, rebuild, err := a.selection(ctx, f, previous, changed, skipped)
-	if err != nil {
-		return 0, err
+	paths := existingEdits(f, previous, changed)
+	reconcile := len(paths) == 0
+	if reconcile {
+		if len(lookup) > 0 {
+			previous, err = a.tree(ctx, head)
+			if err != nil {
+				return 0, err
+			}
+		}
+		paths, skipped, err = a.files(ctx, f)
+		if err != nil {
+			return 0, err
+		}
 	}
 	tmp, err := os.CreateTemp(a.dir, "capture-")
 	if err != nil {
@@ -171,36 +202,42 @@ func (a *archive) checkpoint(ctx context.Context, f folder, changed map[string]b
 	if head != "" {
 		fmt.Fprintf(w, "from %s\n", head)
 	}
-	if rebuild {
-		fmt.Fprintln(w, "deleteall")
+	dirty := head == ""
+	if reconcile {
+		// Inherit unchanged paths from the parent. Delete missing paths first
+		// so conversions between files and directories work in either direction.
+		for path := range previous {
+			if i := sort.SearchStrings(paths, path); i == len(paths) || paths[i] != path {
+				dirty = true
+				fmt.Fprintf(w, "D %s\n", strconv.Quote(path))
+			}
+		}
 	}
-	dirty := head == "" || rebuild && len(previous) != len(paths)
+	buf := []byte{}
 	for _, path := range paths {
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
 		}
 		oid := previous[path]
-		if oid == "" || changed == nil || changed[path] {
-			data, _, _, err := f.read(path, maxBatch, true)
-			if err != nil {
-				return 0, err
-			}
-			if data == nil {
-				return 0, stale(path)
-			}
-			if !sameBlob(data, oid) {
-				dirty = true
-				fmt.Fprintf(w, "M 100644 inline %s\ndata %d\n", strconv.Quote(path), len(data))
-				if _, err = w.Write(data); err != nil {
-					return 0, err
-				}
-				w.WriteByte('\n')
-				continue
-			}
+		if oid != "" && len(changed) > 0 && !changed[path] {
+			continue
 		}
-		if rebuild {
-			fmt.Fprintf(w, "M 100644 %s %s\n", oid, strconv.Quote(path))
+		buf, _, _, err = f.readInto(path, maxBatch, buf)
+		if err != nil {
+			return 0, err
 		}
+		if buf == nil {
+			return 0, stale(path)
+		}
+		if sameBlob(buf, oid) {
+			continue
+		}
+		dirty = true
+		fmt.Fprintf(w, "M 100644 inline %s\ndata %d\n", strconv.Quote(path), len(buf))
+		if _, err = w.Write(buf); err != nil {
+			return 0, err
+		}
+		w.WriteByte('\n')
 	}
 	if !dirty {
 		return skipped, nil

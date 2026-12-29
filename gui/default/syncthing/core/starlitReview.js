@@ -23,10 +23,43 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
             .map(function (id) { return ($scope.devices[id] || {}).name || id.slice(0, 7); }).join(', ');
     };
     vm.isDelete = function (f) { return !f.after; };
-    vm.visible = function (f) { return f.path.toLowerCase().indexOf((vm.search || '').toLowerCase()) !== -1; };
-    vm.selected = function () {
-        return (vm.changes || []).filter(function (f) { return vm.picks[f.path] || vm.lines[f.path]; });
+    // Filter only when the input or the backing list changes. Angular only
+    // watches the visible page, even for archives with 100,000 entries.
+    var chosen, filtered;
+    vm.filterFiles = function () {
+        var query = (vm.search || '').toLowerCase();
+        var files = vm.tab === 'history' ? vm.paths : vm.changes || [];
+        filtered = !query ? files : files.filter(function (f) {
+            return (typeof f === 'string' ? f : f.path).toLowerCase().indexOf(query) !== -1;
+        });
+        vm.limit = 100;
+        updatePage();
     };
+    vm.moreFiles = function () {
+        vm.limit += 100;
+        updatePage();
+    };
+    function updatePage() {
+        vm.page = filtered.slice(0, vm.limit);
+        vm.hasMore = filtered.length > vm.limit;
+        updateHidden();
+    }
+    function updateHidden() {
+        vm.hidden = chosen.size;
+        if (vm.hidden) {
+            vm.page.forEach(function (f) { if (chosen.has(f.path)) { vm.hidden--; } });
+        }
+    }
+    function updateChoice(f) {
+        if (vm.tab !== 'compare') { return; }
+        var selected = !!(vm.picks[f.path] || vm.lines[f.path]);
+        if (chosen.has(f.path) === selected) { return; }
+        if (selected) { chosen.set(f.path, f); }
+        else { chosen.delete(f.path); }
+        vm.selectedBytes += (selected ? 1 : -1) * (f.size + f.oldSize);
+        vm.selectedFiles = Array.from(chosen.values());
+        updateHidden();
+    }
     function fileRequest(f) {
         return vm.lines[f.path] ? angular.extend({}, f, {lines: vm.lines[f.path]}) : f;
     }
@@ -40,6 +73,7 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         vm.confirm = '';
         delete vm.lines[f.path];
         vm.picks[f.path] = value;
+        updateChoice(f);
         syncChecks(f);
     };
     vm.toggleLine = function () {
@@ -49,6 +83,7 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         var selected = vm.edits.filter(function (e) { return e.checked; }).map(function (e) { return e.id; });
         if (selected.length) { vm.lines[path] = selected; }
         else { delete vm.lines[path]; }
+        updateChoice(vm.preview);
         vm.proposed = '';
     };
     vm.previewSelection = function () {
@@ -57,20 +92,25 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         }
         call('preview', {files: [fileRequest(vm.preview)]}, function (data) { vm.proposed = data.diff; });
     };
-    vm.selectionSize = function () {
-        return vm.selected().reduce(function (n, f) { return n + f.size + f.oldSize; }, 0);
-    };
     vm.sizeLabel = function () {
-        var n = vm.selectionSize();
+        var n = vm.selectedBytes;
         return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(2) + ' MiB';
     };
     function resetFiles() {
         vm.changes = null;
+        vm.paths = [];
+        chosen = new Map();
+        vm.selectedFiles = [];
+        vm.selectedBytes = 0;
+        filtered = [];
         vm.picks = Object.create(null);
         vm.lines = Object.create(null);
         vm.search = '';
         vm.preview = null;
+        vm.edits = [];
+        vm.diff = vm.proposed = vm.confirm = '';
         vm.limit = 100;
+        updatePage();
     }
     function setBoard(data) {
         vm.board = data;
@@ -124,6 +164,7 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         resetFiles();
         call('compare', {prefix: vm.prefix || ''}, function (data) {
             vm.changes = data.files || [];
+            vm.filterFiles();
         });
     };
     vm.show = function (item) {
@@ -158,7 +199,6 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
     }
     vm.backups = function (action, offset, path) {
         resetFiles();
-        vm.paths = [];
         vm.safetyCopy = '';
         vm.confirm = '';
         vm.snapshot = vm.archive = null;
@@ -174,6 +214,7 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         if (vm.fileHistory) { return vm.inspect({path: vm.fileHistory}); }
         historyCall('browse', {commit: revision.commit}, function (data) {
             vm.paths = data.paths || [];
+            vm.filterFiles();
         });
     };
     function restoreArgs() {
@@ -183,15 +224,15 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
     }
     vm.restore = function () {
         historyCall('restore', restoreArgs(), function (data) {
-            vm.preview = vm.snapshot = vm.archive = null;
-            vm.confirm = '';
+            resetFiles();
+            vm.snapshot = vm.archive = null;
             vm.message = data.problem || 'Restored to the test folder. Release files are unchanged.';
             vm.safetyCopy = data.safetyCopy;
         });
     };
     vm.create = function (issue) {
         var args = {title: vm.form.title, note: vm.form.note || '', issue: vm.form.issue || 0};
-        if (!issue) { args.files = vm.selected().map(fileRequest); }
+        if (!issue) { args.files = vm.selectedFiles.map(fileRequest); }
         call(issue ? 'issue' : 'create', args, function (data) {
             resetFiles();
             vm.show(data.items[data.items.length - 1]);

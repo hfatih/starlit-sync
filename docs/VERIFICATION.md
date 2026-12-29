@@ -1,5 +1,13 @@
 # Verification · 2026-12-29
 
+## v2.2.0-starlit.5
+
+Windows amd64 production build with Go 1.27.5 and `noupgrade`. This revision is limited to source review, formatting, syntax, compilation and package integrity checks. No application launch, automated tests, sync trials or performance benchmarks were run for this build.
+
+## Previous builds
+
+The reports and screenshots below describe earlier versions only.
+
 **v2.2.0-starlit.4** adds per-folder automatic Git backups, file history and recovery of individual files or lines without a PR. The Windows amd64 build used Go 1.27.5 and `noupgrade`. Tests used synthetic files and disposable profiles. The Windows backup integration exercised a separate archive for each test under `K:\FivemYedek\StarlitSync`.
 
 - All 55 [embedded browser checks](ui-report.json) passed without JavaScript errors. With no release folder selected, the test enabled backups, left the review screen, changed five adjacent settings and observed an automatic commit. It then [previewed a single line](screenshots/git-backups.png), restored just that line, restored the entire file and stopped automatic capture. A regression check also verifies that replacing a device object during a configuration refresh preserves its open panel.

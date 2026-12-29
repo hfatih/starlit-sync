@@ -80,6 +80,7 @@ type service struct {
 	statics              *staticsServer
 	model                model.Model
 	history              *starlitgit.History
+	starlitWrites        sync.Mutex
 	eventSubs            map[events.EventType]events.BufferedSubscription
 	eventSubsMut         sync.Mutex
 	evLogger             events.Logger
@@ -253,7 +254,9 @@ func (s *service) Serve(ctx context.Context) error {
 
 	restMux := httprouter.New()
 	if s.history != nil {
-		restMux.HandlerFunc(http.MethodPost, "/rest/starlit/history", localGitHandler(s.history.Run))
+		restMux.HandlerFunc(http.MethodPost, "/rest/starlit/history", localGitHandler(s, s.history.Run, func(q starlitgit.HistoryRequest) bool {
+			return q.Action == "restore"
+		}))
 	}
 
 	// The GET handlers

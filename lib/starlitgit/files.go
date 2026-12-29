@@ -48,6 +48,9 @@ type folder struct {
 type pair struct{ test, live folder }
 
 func openFolder(cfg config.FolderConfiguration, path string) (folder, error) {
+	if resolved, err := realPath(cfg.Filesystem().URI()); err != nil || resolved != path {
+		return folder{}, errors.New("Folder path changed")
+	}
 	if err := cfg.CheckPath(); err != nil {
 		return folder{}, err
 	}
@@ -125,6 +128,20 @@ func (f folder) stat(path string) (os.FileInfo, error) {
 }
 
 func (f folder) read(path string, limit int64, keep bool) ([]byte, string, int64, error) {
+	var buf []byte
+	if keep {
+		buf = []byte{}
+	}
+	data, digest, n, err := f.readInto(path, limit, buf)
+	if data != nil && err == nil {
+		digest = sum(data)
+	}
+	return data, digest, n, err
+}
+
+// With a buffer, return raw bytes (including a non-nil slice for an empty
+// file). With nil, stream the file directly into the comparison digest.
+func (f folder) readInto(path string, limit int64, buf []byte) ([]byte, string, int64, error) {
 	info, err := f.stat(path)
 	if err != nil || info == nil {
 		return nil, "", 0, err
@@ -139,13 +156,19 @@ func (f folder) read(path string, limit int64, keep bool) ([]byte, string, int64
 	defer file.Close()
 	var data []byte
 	var digest string
-	r := io.LimitReader(file, info.Size()+1)
-	if keep {
-		data, err = io.ReadAll(r)
-		digest = sum(data)
+	if buf != nil {
+		if int64(cap(buf)) < info.Size() {
+			buf = make([]byte, info.Size())
+		}
+		data = buf[:info.Size()]
+		_, err = io.ReadFull(file, data)
 	} else {
 		h := sha256.New()
-		_, err = io.Copy(h, r)
+		var n int64
+		n, err = io.Copy(h, io.LimitReader(file, info.Size()+1))
+		if err == nil && n != info.Size() {
+			return nil, "", 0, stale(path)
+		}
 		digest = hex.EncodeToString(h.Sum(nil))
 	}
 	if err != nil {
@@ -153,6 +176,11 @@ func (f folder) read(path string, limit int64, keep bool) ([]byte, string, int64
 	}
 	end, err := file.Stat()
 	if err != nil || !os.SameFile(end, info) || end.Size() != info.Size() || !end.ModTime().Equal(info.ModTime()) {
+		return nil, "", 0, stale(path)
+	}
+	// An editor can replace the path while the original handle stays valid.
+	current, err := f.root.Lstat(filepath.FromSlash(path))
+	if err != nil || !current.Mode().IsRegular() || !os.SameFile(end, current) || current.Size() != info.Size() || !current.ModTime().Equal(info.ModTime()) {
 		return nil, "", 0, stale(path)
 	}
 	return data, digest, info.Size(), nil

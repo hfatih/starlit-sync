@@ -29,10 +29,12 @@ func (s *service) starlitReviewHandler() http.HandlerFunc {
 		}
 		return nil
 	}}
-	return localGitHandler(reviews.Run)
+	return localGitHandler(s, reviews.Run, func(q starlitgit.Request) bool {
+		return q.Action == "publish" || q.Action == "recover"
+	})
 }
 
-func localGitHandler[Q, R any](run func(context.Context, Q) (R, error)) http.HandlerFunc {
+func localGitHandler[Q, R any](s *service, run func(context.Context, Q) (R, error), writes func(Q) bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
@@ -45,6 +47,14 @@ func localGitHandler[Q, R any](run func(context.Context, Q) (R, error)) http.Han
 		if dec.Decode(&q) != nil || dec.Decode(new(any)) != io.EOF {
 			http.Error(w, "Invalid review request", http.StatusBadRequest)
 			return
+		}
+		// A restore must not change the test source during a release or recovery.
+		if writes(q) {
+			if !s.starlitWrites.TryLock() {
+				http.Error(w, "Another review operation is running. Retry shortly.", http.StatusConflict)
+				return
+			}
+			defer s.starlitWrites.Unlock()
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 		defer cancel()

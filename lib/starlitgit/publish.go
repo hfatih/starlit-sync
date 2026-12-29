@@ -32,10 +32,16 @@ func (p *project) guarded(fn func() error) error {
 	defer p.cfg.Unsubscribe(guard)
 	f, _, ok := cfg.Folder(p.to.ID)
 	source, _, exists := cfg.Folder(p.from.ID)
-	if !ok || !exists || source.Path != p.from.Path || !f.Paused || f.Path != p.to.Path || f.Type != config.FolderTypeSendOnly || !slices.Equal(recipients(f), recipients(p.to)) {
+	if !ok || !exists || !f.Paused || !sameFolder(source, p.from) || !sameFolder(f, p.to) || source.Paused != p.from.Paused {
 		return errors.New("Release folder configuration changed")
 	}
 	return fn()
+}
+
+func sameFolder(current, expected config.FolderConfiguration) bool {
+	return current.Path == expected.Path && current.Type == expected.Type &&
+		current.FilesystemType == expected.FilesystemType && current.MarkerName == expected.MarkerName &&
+		slices.Equal(recipients(current), recipients(expected))
 }
 
 // Stop Syncthing's watcher, scanner and sender before modifying a batch.
@@ -44,7 +50,7 @@ func (p *project) pause(want bool) error {
 	changed := false
 	waiter, err := p.cfg.Modify(func(cfg *config.Configuration) {
 		f, i, ok := cfg.Folder(p.to.ID)
-		if !ok || f.Path != p.to.Path || f.Type != config.FolderTypeSendOnly || f.Paused == want || !slices.Equal(recipients(f), recipients(p.to)) {
+		if !ok || !sameFolder(f, p.to) || f.Paused == want {
 			return
 		}
 		cfg.Folders[i].Paused = want

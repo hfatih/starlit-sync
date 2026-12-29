@@ -67,15 +67,15 @@
                 <button class="btn btn-link" ng-if="git.archive.more" ng-click="git.backups('history',git.offset + 50,git.fileHistory)" translate>Older versions</button>
               </div>
               <div ng-if="git.snapshot && !git.fileHistory">
-                <input class="form-control backup-filter" ng-model="git.search" placeholder="{{'Filter by path' | translate}}" aria-label="{{'Filter by path' | translate}}">
+                <input class="form-control backup-filter" ng-model="git.search" ng-change="git.filterFiles()" placeholder="{{'Filter by path' | translate}}" aria-label="{{'Filter by path' | translate}}">
                 <div class="review-list">
-                  <div class="review-file" ng-repeat="path in (git.paths | filter:git.search | limitTo:git.limit) track by path" ng-class="{picked: git.preview.path === path}">
+                  <div class="review-file" ng-repeat="path in git.page track by path" ng-class="{picked: git.preview.path === path}">
                     <button class="review-path" ng-click="git.inspect({path:path})" ng-bind="path"></button>
                     <button class="btn btn-link btn-sm file-history" ng-click="git.backups('history',0,path)" translate>File history</button>
                   </div>
                 </div>
                 <p class="help-block" ng-if="!git.paths.length" translate>No files in this backup. Try an older version.</p>
-                <button class="btn btn-link" ng-if="(git.paths | filter:git.search).length > git.limit" ng-click="git.limit = git.limit + 100" translate>Show more</button>
+                <button class="btn btn-link" ng-if="git.hasMore" ng-click="git.moreFiles()" translate>Show more</button>
               </div>
             </div>
             <code ng-if="git.safetyCopy" ng-bind="git.safetyCopy"></code>
@@ -89,8 +89,8 @@
             <p class="help-block" ng-if="!git.changes" translate>Compare local file contents. Only selected paths enter Git. Exclusions from either folder are respected.</p>
             <p class="review-notice" ng-if="git.changes && !git.changes.length" translate>No file differences found.</p>
             <div class="review-line" ng-if="git.changes.length">
-              <input class="form-control" ng-model="git.search" placeholder="{{'Filter by path' | translate}}" aria-label="{{'Filter by path' | translate}}">
-              <strong>{{git.selected().length}} / {{git.changes.length}} <span translate>selected</span> · {{git.sizeLabel()}}</strong>
+              <input class="form-control" ng-model="git.search" ng-change="git.filterFiles()" placeholder="{{'Filter by path' | translate}}" aria-label="{{'Filter by path' | translate}}">
+              <strong>{{git.selectedFiles.length}} / {{git.changes.length}} <span translate>selected</span> · {{git.sizeLabel()}}</strong>
             </div>
           </div>
 
@@ -124,7 +124,7 @@
 
           <div ng-if="git.item.files || (git.tab === 'compare' && git.changes.length)">
             <div class="review-list">
-              <div class="review-file" ng-repeat="file in (git.item ? git.item.files : git.changes | filter:git.visible | limitTo:git.limit) track by file.path" ng-class="{picked: git.preview.path === file.path}">
+              <div class="review-file" ng-repeat="file in (git.item ? git.item.files : git.page) track by file.path" ng-class="{picked: git.preview.path === file.path}">
                 <input ng-if="!git.item && !git.lines[file.path]" type="checkbox" ng-model="git.picks[file.path]" ng-change="git.whole(file, git.picks[file.path])" aria-label="{{('Whole file' | translate) + ' · ' + file.path}}">
                 <button ng-if="!git.item && git.lines[file.path]" class="review-partial" ng-click="git.whole(file, false)" title="{{'Clear line selection' | translate}}" aria-label="{{'Clear line selection' | translate}}">−</button>
                 <span ng-class="{added: !file.before, removed: !file.after}" class="review-kind">{{git.kind(file) | translate}}</span>
@@ -133,7 +133,7 @@
                 <small>{{file.oldSize | number:0}} → {{file.size | number:0}} B</small>
               </div>
             </div>
-            <button class="btn btn-link" ng-if="!git.item && (git.changes | filter:git.visible).length > git.limit" ng-click="git.limit = git.limit + 100" translate>Show more</button>
+            <button class="btn btn-link" ng-if="!git.item && git.hasMore" ng-click="git.moreFiles()" translate>Show more</button>
           </div>
             <div class="review-preview" ng-if="git.preview">
               <div class="review-line">
@@ -186,7 +186,16 @@
               </div>
             </div>
 
-          <form class="review-form" ng-if="!git.item && (git.tab === 'issues' || (git.tab === 'compare' && git.selected().length))" ng-submit="git.create(git.tab === 'issues')">
+          <details class="alert alert-warning" ng-if="git.tab === 'compare' && git.hidden">
+            <summary>{{git.hidden}} <span translate>selected files outside this view. Show all selections</span></summary>
+            <div ng-repeat="file in git.selectedFiles track by file.path">
+              <button class="btn btn-link btn-sm" ng-click="git.whole(file, false)" translate>Clear</button>
+              <code ng-bind="file.path"></code>
+              <span ng-if="git.lines[file.path]">{{git.lines[file.path].length}} <span translate>selected lines</span></span>
+              <span ng-if="git.picks[file.path]" translate>Whole file</span>
+            </div>
+          </details>
+          <form class="review-form" ng-if="!git.item && (git.tab === 'issues' || (git.tab === 'compare' && git.selectedFiles.length))" ng-submit="git.create(git.tab === 'issues')">
             <input id="review-title" required maxlength="120" class="form-control" ng-model="git.form.title" placeholder="{{'Title' | translate}}" aria-label="{{'Title' | translate}}">
             <textarea class="form-control" maxlength="2000" rows="2" ng-model="git.form.note" placeholder="{{'Notes and test results' | translate}}" aria-label="{{'Notes and test results' | translate}}"></textarea>
             <select class="form-control" ng-if="git.tab === 'compare' && git.issues.length" ng-model="git.form.issue" ng-options="i.id as ('#' + i.id + ' ' + i.title) for i in git.issues" aria-label="{{'Linked issue' | translate}}">
@@ -194,7 +203,7 @@
             </select>
             <div ng-if="git.tab === 'compare'">
               <p class="help-block" translate>Selected file contents, including any secrets, remain in local Git history. Limit of 256 files and 64 MiB including both versions.</p>
-              <button class="btn btn-primary" type="submit" ng-disabled="git.selected().length > 256 || git.selectionSize() > 67108864" translate>Open pull request</button>
+              <button class="btn btn-primary" type="submit" ng-disabled="git.selectedFiles.length > 256 || git.selectedBytes > 67108864" translate>Open pull request</button>
             </div>
             <button ng-if="git.tab === 'issues'" type="submit" class="btn btn-primary" translate>Open issue</button>
           </form>

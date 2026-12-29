@@ -43,8 +43,7 @@ func body(s string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(s, "\r\n"), "\n")
 }
 
-// For unequal replacement blocks, match settings at either edge by their
-// leading key. Never link unrelated additions and removals just by position.
+// Include the variable or resource name in the key for FiveM commands.
 func lineKey(line string) string {
 	fields := strings.Fields(line)
 	if len(fields) == 0 {
@@ -52,12 +51,50 @@ func lineKey(line string) string {
 	}
 	if len(fields) > 1 {
 		switch fields[0] {
-		case "set", "setr", "sets":
+		case "set", "setr", "sets", "ensure", "start", "stop", "restart", "exec":
 			return fields[0] + " " + fields[1]
 		}
 	}
 	name, _, _ := strings.Cut(fields[0], "=")
 	return name
+}
+
+// A removed setting and a new one can leave a hunk the same length. Match
+// only unambiguous keys in order, so picking a value cannot delete another
+// setting at the same line number. Unmatched rows stay independently selectable.
+func configEdits(old, next []string, add func(bool, bool)) {
+	positions := make(map[string]int, len(next))
+	for i, line := range next {
+		key := lineKey(line)
+		if _, exists := positions[key]; exists || key == "" {
+			positions[key] = -1
+		} else {
+			positions[key] = i
+		}
+	}
+	counts := make(map[string]int, len(old))
+	for _, line := range old {
+		counts[lineKey(line)]++
+	}
+	cursor := 0
+	for _, line := range old {
+		key := lineKey(line)
+		pos, ok := positions[key]
+		if !ok || pos < cursor || counts[key] != 1 {
+			add(true, false)
+			continue
+		}
+		for cursor < pos {
+			add(false, true)
+			cursor++
+		}
+		add(true, true)
+		cursor++
+	}
+	for cursor < len(next) {
+		add(false, true)
+		cursor++
+	}
 }
 
 // A zero-length Git range points at the preceding line. Other ranges
@@ -74,7 +111,7 @@ func span(start, count string) (int, int) {
 	return pos, n
 }
 
-func (g repository) edits(ctx context.Context, data contents) ([]Edit, error) {
+func (g repository) edits(ctx context.Context, data contents, path string) ([]Edit, error) {
 	normalize := func(b []byte) []byte {
 		return bytes.ReplaceAll(bytes.TrimPrefix(b, []byte(bom)), []byte("\r\n"), []byte("\n"))
 	}
@@ -90,6 +127,7 @@ func (g repository) edits(ctx context.Context, data contents) ([]Edit, error) {
 		return nil, err
 	}
 	old, newLines := splitLines(data.before), splitLines(data.after)
+	config := strings.HasSuffix(strings.ToLower(path), ".cfg")
 	var result []Edit
 	for _, m := range hunkHeader.FindAllStringSubmatch(diff, maxLineEdits+1) {
 		a, n := span(m[1], m[2])
@@ -116,6 +154,13 @@ func (g repository) edits(ctx context.Context, data contents) ([]Edit, error) {
 		}
 		if len(result)+max(n, k) > maxLineEdits {
 			return nil, nil
+		}
+		if config && n > 0 && k > 0 {
+			configEdits(old[a:a+n], newLines[b:b+k], add)
+			if len(result) > maxLineEdits {
+				return nil, nil
+			}
+			continue
 		}
 		for n > 0 && k > 0 && (n == k || lineKey(old[a]) == lineKey(newLines[b])) {
 			add(true, true)
@@ -217,7 +262,7 @@ func (g repository) prepareLines(ctx context.Context, files []Change, blobs []co
 	var size int64
 	for i, c := range files {
 		if c.Lines != nil {
-			edits, err := g.edits(ctx, blobs[i])
+			edits, err := g.edits(ctx, blobs[i], c.Path)
 			if err != nil {
 				return err
 			}

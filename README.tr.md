@@ -6,6 +6,8 @@ Yumuşak pembe Starlit teması ve daha kolay senkronizasyon ayarları sunan bir 
 
 Temel sürüm [Syncthing v2.2.0](https://github.com/syncthing/syncthing/releases/tag/v2.2.0). Starlit Sync ile standart Syncthing birbirine bağlanabilir.
 
+**v2.2.0-starlit.5 · Yedekleme ve inceleme düzeltmeleri** küçük değişikliklerde Git sorgularını daraltır ve uzun yedekler sırasında gelen bildirimleri toplar. İnceleme ekranı PR’deki tüm dosyaları gösterir ve görünmeyen seçimleri bildirir. Satır seçici `.cfg` ayarlarını adlarına göre eşleştirir. [Derleme ve doğrulama kapsamı](docs/VERIFICATION.md)
+
 **v2.2.0-starlit.4 · Otomatik Git yedekleri** test klasöründe PR açmadan değişiklikleri saklar. **Yerel Git → Test klasörü → Git yedekleri → Aç ve ilk yedeği al** yolunu izle. Geçmişten tek dosyayı veya seçtiğin satırları teste geri getirebilirsin. Windows’ta `K:\FivemYedek` erişilebilir olmalı. [Kapsam ve geri yükleme](docs/LOCAL-GIT.tr.md) · [Yedek ekranı](docs/screenshots/git-backups.png)
 
 **v2.2.0-starlit.3 · Satır seçimi** ile `server.cfg` içinde değişen beş ayardan yalnızca birini gönderebilirsin. Dosya adına tıkla, istediğin satırı işaretle ve önizle. Diğer dört değişiklik testte kalır.
@@ -118,7 +120,7 @@ go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
 Linux/macOS:
 
 ```sh
-go run build.go -no-upgrade -version v2.2.0-starlit.4 build syncthing
+go run build.go -no-upgrade -version v2.2.0-starlit.5 build syncthing
 ./starlit-sync serve
 ```
 
