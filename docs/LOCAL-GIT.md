@@ -46,6 +46,16 @@ Install Git on the review machine and ensure `git --version` works on the PATH u
 - Start the release folder with a verified copy of the current live files. Use a separate **Send Only** share on the review machine and **Receive Only** on the intended live device. Test in a disposable directory before using a production path. Keep an independent backup. Avoid overriding the remote state with an empty directory.
 - Keep the two folder roots and Starlit's data directory separate. Protect access to the Starlit GUI and API. Direct writes to the release folder still sync normally and bypass the review workflow.
 
+## Check delivery
+
+Open a published review and choose **Check delivery**. A local save can finish while the receiving device is offline. Avoid repeating the publication. After reconnecting, wait for the scans and request a new check.
+
+Starlit checks the current release files against the published bytes and the local Syncthing index. Each connected recipient must report the same version and blocks, including a matching tombstone for a deletion. Expand unconfirmed paths to see what remains. An offline or paused peer or an index still catching up cannot confirm delivery. If a later release changed a path, check the latest review.
+
+Results describe the last reported indexes at the time shown. They cannot attest to remote disk contents or activation by the server application. Multi-file updates can arrive one file at a time. Wait for every required recipient before activating a dependent set.
+
+Updated Starlit receivers recheck outstanding pulls after reconnecting, reuse verified blocks at matching offsets and rehash resumed files before replacement. Single-block files or missing, expired or incompatible partial files may require a fresh download. The existing temporary retention setting (`keepTemporariesH`, default 24 hours) is unchanged. Standard Syncthing receivers use their own transfer behavior. Receive-encrypted folders retain their protocol limitations.
+
 ## Sync conflicts and interrupted releases
 
 - If a file such as `server.cfg` has a sibling named `server.sync-conflict-….cfg`, preserve both versions and reconcile them before retrying. Conflict copies remain viewable and eligible for automatic backup under the usual exclusions and size limits. Starlit does not delete them. Normal reviews check both folders, reverts check the release folder, and restores check the test folder. Unrelated files do not block the operation.

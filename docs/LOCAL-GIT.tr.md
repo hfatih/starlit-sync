@@ -66,6 +66,22 @@ Testte `server.cfg` içinde yan yana beş ayar değişti. Bir de `bekle.lua` dü
 - Geri yüklemenin son yazma adımı Syncthing’in klasör işlem sırasına girer. Starlit yazmadan önce bekleyen eşitlemeleri, dışlamaları, hedefi ve içeriği yeniden kontrol eder. Yazdıktan sonra içeriği yeniden tarar. Gönderim veya kurtarmadan sonra klasör sürdürülünce etkilenen dosyaları yeniden denetim için sıraya koyar. Bu işlem uzak cihaza teslimatı doğrulamaz.
 - Starlit’in yerel API’sinde Git yazmalarıyla birlikte dışlama düzenleme, sürüm geri yükleme, yerel değişiklikleri geri alma, uzak değişikliklerin üzerine yazma ve veritabanı sıfırlama işlemleri aynı kilidi kullanır. Başka bir klasördeki işlem de geçici olarak HTTP 409 yanıtına neden olabilir. İşlem reddedilirse güncel durumu yeniden incele. Bağlantı kesilirse dosyayı kontrol etmeden yazmayı tekrarlama.
 
+## Teslimatı kontrol et
+
+1. **Gönderim klasörüne kaydedildi** yerel işlemin bittiğini gösterir. Uzak cihazın bağlantısı koparsa aynı PR’yi tekrar yayımlama. Klasörlerin çalıştığını ve alıcıda yeterli boş alan olduğunu kontrol et.
+2. Yayımlanmış PR’yi açıp **Teslimatı kontrol et** düğmesine bas. Starlit gönderim klasöründeki dosyaları PR’deki içeriklerle ve Syncthing’in yerel kayıtlarıyla karşılaştırır. Satır seçimlerinde yalnızca yayımlanan içerik esas alınır. Daha yeni bir gönderim dosyayı değiştirdiyse güncel PR’den kontrol et.
+3. Bağlı her alıcı için aynı sürümdeki dosya ve bloklar sayılır. Bir silmenin doğrulanması için aynı sürümün silme kaydı gerekir. **Henüz doğrulanmayan dosyalar** bölümünden kalan yolları açabilirsin. Çevrimdışı, duraklatılmış veya güncel dosya listesi beklenen cihazın eski kaydı başarı sayılmaz. Bağlantı geldikten ve tarama bittikten sonra kontrolü yenile.
+
+Sonuç ekrandaki kontrol anına aittir. Syncthing’in bildirdiği kayıtlar uzaktaki diskin doğrudan okunması veya sunucu uygulamasının bu sürümü yüklediğinin kanıtı değildir. Dosyalar ayrı ayrı ulaşabilir. Tüm alıcılar eşleşmeden birden fazla dosyaya bağlı bir güncellemeyi etkinleştirme.
+
+### Bağlantı kesilirse
+
+Yeni alıcı kodu, yeniden bağlanınca eksikleri kontrol eder. Normal klasörlerde geçici dosyadaki konumu, boyutu ve özeti eşleşen blokları korur. Eksik blokları yerelden veya diğer cihazlardan tamamlar ve yarım kalan dosyayı asıl dosyanın yerine koymadan önce içeriğini yeniden denetler. Küçük tek bloklu bir dosya baştan gelebilir. Geçici dosyalar silinmişse veya saklama süresi geçmişse indirme baştan başlayabilir. `keepTemporariesH` varsayılanı 24 saattir. Mevcut ayar değiştirilmez.
+
+İndirme sürerken daha güncel bir dosya veya geri alma kaydı gelirse alıcı son sürümü tekrar kontrol eder. Alıcının yerel kayıtları güncellenemezse hata bildirilir ve klasör yeniden taramaya alınır.
+
+Alıcıdaki bu iyileştirmeler için o cihazda da güncel Starlit gerekir. Standart Syncthing kendi indirme kurallarını kullanır. Şifreli alım klasörlerinde mevcut protokolün blok doğrulama ve tekrar kullanım sınırları geçerlidir.
+
 ## Geri alma ve yarım kalan işlemler
 
 **Tarayıcının bağlantısı koparsa** gönderimi tekrarlama. Gönderim klasörü duraklatıldıktan sonra yerel işlem kendi beş dakikalık süresiyle devam eder. Kurtarma için ayrı bir beş dakikalık süre vardır. Arayüz yanıtı alamazsa yalnızca durumu sorgular. Sonuç alınamazsa bağlantı geldiğinde **Yenile** ile güncel PR’yi kontrol et. Gönderim klasörüne yazılması, uzaktaki sunucunun tüm dosyaları aldığı anlamına gelmez. Alıcı cihazın eşitleme durumunu ayrıca kontrol et.

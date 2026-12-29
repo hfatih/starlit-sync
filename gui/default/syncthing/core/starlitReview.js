@@ -6,9 +6,14 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
     vm.search = '';
     vm.form = {};
     vm.board = {items: []};
-    vm.states = {open: 'Open', approved: 'Approved', closed: 'Closed', published: 'Published'};
+    vm.states = {open: 'Open', approved: 'Approved', closed: 'Closed', published: 'Saved to release folder'};
+    vm.deliveryStates = {
+        matched: 'Recipient index matches', pending: 'Unconfirmed files', offline: 'Device offline',
+        indexing: 'Waiting for current index', paused: 'Shared folder paused',
+        notSharing: 'Folder not shared by recipient', unknown: 'Index unavailable'
+    };
     vm.labels = {create: 'Review opened', issue: 'Issue opened', comment: 'Comment', approve: 'Approved',
-        hold: 'On hold', close: 'Closed', reopen: 'Reopened', publish: 'Published', rollback: 'Revert requested', recover: 'Recovered'};
+        hold: 'On hold', close: 'Closed', reopen: 'Reopened', publish: 'Saved to release folder', rollback: 'Revert requested', recover: 'Recovered'};
     vm.sources = function (f) { return f.type !== 'receiveencrypted' && f.filesystemType === 'basic'; };
     vm.targets = function (f) { return f.type === 'sendonly' && f.filesystemType === 'basic' && f.id !== vm.test; };
     vm.canBackUp = function () {
@@ -18,9 +23,10 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
     vm.ready = function () { return vm.test && vm.live && vm.live !== vm.test; };
     vm.kind = function (f) { return !f.before ? 'Added' : !f.after ? 'Deleted' : 'Modified'; };
     vm.configFile = function (f) { return /\.(cfg|ini|env|conf|toml|yaml|yml|json)$/i.test(f.path); };
+    vm.deviceName = function (id) { return ($scope.devices[id] || {}).name || id.slice(0, 7); };
     vm.names = function (item) {
         return (item.recipients || []).filter(function (id) { return id !== $scope.myID; })
-            .map(function (id) { return ($scope.devices[id] || {}).name || id.slice(0, 7); }).join(', ');
+            .map(vm.deviceName).join(', ');
     };
     vm.isDelete = function (f) { return !f.after; };
     vm.isConflictCopy = function (f) { return /\.sync-conflict-[^/]*$/i.test(f.path); };
@@ -218,8 +224,11 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
                 return checkBoard(request, connectionLost(err));
             }
         }
-        return $http.post(urlbase + '/starlit/' + (history ? 'history' : 'review'), request).then(function (res) {
-            if (!history) {
+        var options = action === 'delivery' ? {timeout: 30000} : {};
+        return $http.post(urlbase + '/starlit/' + (history ? 'history' : 'review'), request, options).then(function (res) {
+            if (action === 'delivery') {
+                if (!res.data || !res.data.delivery || !Array.isArray(res.data.delivery.devices)) { return failed({status: 0}); }
+            } else if (!history) {
                 if (!res.data || !Array.isArray(res.data.items)) { return failed({status: 0}); }
                 setBoard(res.data);
             }
@@ -228,6 +237,7 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         }, failed).finally(function () { vm.busy = false; });
     }
     vm.switchTab = function (tab) {
+        vm.delivery = null;
         if (vm.tab === 'history' || tab === 'history') { resetFiles(); }
         vm.tab = tab;
         vm.item = vm.preview = vm.proposal = null;
@@ -264,6 +274,14 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         vm.item = item;
         vm.deleteCount = (item.files || []).filter(vm.isDelete).length;
         vm.configCount = (item.files || []).filter(vm.configFile).length;
+    };
+    vm.checkDelivery = function () {
+        var item = vm.item;
+        if (!item || !item.release || vm.busy) { return; }
+        vm.delivery = null;
+        call('delivery', {id: item.id, commit: item.release, revision: item.history.length}, function (data) {
+            if (item === vm.item) { vm.delivery = data.delivery; }
+        });
     };
     vm.inspect = function (f) {
         vm.preview = vm.proposal = null;

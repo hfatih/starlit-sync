@@ -853,11 +853,11 @@ func (comp *FolderCompletion) setCompletionPct() {
 		comp.CompletionPct = 100 * (1 - needRatio)
 	}
 
-	// If the completion is 100% but there are deletes we need to handle,
+	// If the completion is 100% but there are items we need to handle,
 	// drop it down a notch. Hack for consumers that look only at the
 	// percentage (our own GUI does the same calculation as here on its own
 	// and needs the same fixup).
-	if comp.NeedBytes == 0 && comp.NeedDeletes > 0 {
+	if comp.NeedBytes == 0 && (comp.NeedDeletes > 0 || comp.NeedItems > 0) {
 		comp.CompletionPct = 95 // chosen by fair dice roll
 	}
 }
@@ -1299,27 +1299,35 @@ func (m *model) ClusterConfig(conn protocol.Connection, cm *protocol.ClusterConf
 	}
 
 	m.mut.Lock()
+	if current, ok := m.getIndexHandlerRLocked(conn); !ok || current != indexHandlerRegistry {
+		m.mut.Unlock()
+		return errors.New("connection changed while processing cluster configuration")
+	}
+	previous := m.remoteFolderStates[deviceID]
 	m.remoteFolderStates[deviceID] = states
+	// Handler startup can wake the puller before this peer becomes an
+	// eligible source. Recheck after the transition, even when reconnecting
+	// peers have identical indexes and no further index update is due.
+	for id, state := range states {
+		if state == remoteFolderValid && previous[id] != remoteFolderValid {
+			if runner, ok := m.folderRunners.Get(id); ok {
+				runner.SchedulePull()
+			}
+		}
+	}
 	m.mut.Unlock()
 
 	m.evLogger.Log(events.ClusterConfigReceived, ClusterConfigReceivedEventData{
 		Device: deviceID,
 	})
 
-	if len(tempIndexFolders) > 0 {
-		var connOK bool
-		var conn protocol.Connection
-		m.mut.RLock()
-		if connIDs, connIDOK := m.deviceConnIDs[deviceID]; connIDOK {
-			conn, connOK = m.connections[connIDs[0]]
-		}
-		m.mut.RUnlock()
-		// In case we've got ClusterConfig, and the connection disappeared
-		// from infront of our nose.
-		if connOK {
-			m.progressEmitter.temporaryIndexSubscribe(conn, tempIndexFolders)
-		}
+	m.mut.RLock()
+	if current, ok := m.getIndexHandlerRLocked(conn); ok && current == indexHandlerRegistry && m.connections[conn.ConnectionID()] != nil {
+		// Never attach progress to a stale primary or to an unrelated
+		// secondary connection. An empty list also drops old subscriptions.
+		m.progressEmitter.temporaryIndexSubscribe(conn, tempIndexFolders)
 	}
+	m.mut.RUnlock()
 
 	if deviceCfg.Introducer {
 		m.cfg.Modify(func(cfg *config.Configuration) {
@@ -1425,7 +1433,9 @@ func (m *model) ccHandleFolders(folders []protocol.Folder, deviceCfg config.Devi
 				slog.Warn("Failed to persist pending folder entry to database", slogutil.Error(err))
 			}
 			if folder.IsRunning() {
-				indexHandlers.AddIndexInfo(folder.ID, ccDeviceInfos[folder.ID])
+				if err := indexHandlers.AddIndexInfo(folder.ID, ccDeviceInfos[folder.ID]); err != nil {
+					return nil, nil, err
+				}
 			}
 			updatedPending = append(updatedPending, updatedPendingFolder{
 				FolderID:         folder.ID,
@@ -1451,7 +1461,9 @@ func (m *model) ccHandleFolders(folders []protocol.Folder, deviceCfg config.Devi
 		}
 
 		if cfg.Paused {
-			indexHandlers.AddIndexInfo(folder.ID, ccDeviceInfos[folder.ID])
+			if err := indexHandlers.AddIndexInfo(folder.ID, ccDeviceInfos[folder.ID]); err != nil {
+				return nil, nil, err
+			}
 			continue
 		}
 
@@ -1493,7 +1505,9 @@ func (m *model) ccHandleFolders(folders []protocol.Folder, deviceCfg config.Devi
 		if folder.Type != protocol.FolderTypeReceiveEncrypted {
 			tempIndexFolders = append(tempIndexFolders, folder.ID)
 		}
-		indexHandlers.AddIndexInfo(folder.ID, ccDeviceInfos[folder.ID])
+		if err := indexHandlers.AddIndexInfo(folder.ID, ccDeviceInfos[folder.ID]); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	indexHandlers.RemoveAllExcept(seenFolders)
@@ -1897,8 +1911,8 @@ func (m *model) Closed(conn protocol.Connection, err error) {
 	removedIsPrimary := m.promotedConnID[deviceID] == connID
 	remainingConns := without(m.deviceConnIDs[deviceID], connID)
 	var wait <-chan error
+	m.progressEmitter.temporaryIndexUnsubscribe(conn)
 	if removedIsPrimary {
-		m.progressEmitter.temporaryIndexUnsubscribe(conn)
 		if idxh, ok := m.indexHandlers.Get(deviceID); ok && idxh.conn.ConnectionID() == connID {
 			wait = m.indexHandlers.RemoveAndWaitChan(deviceID, 0)
 		}
@@ -2422,15 +2436,14 @@ func (m *model) DownloadProgress(conn protocol.Connection, p *protocol.DownloadP
 
 	m.mut.RLock()
 	cfg, ok := m.folderCfgs[p.Folder]
+	_, connected := m.connections[conn.ConnectionID()]
+	downloads := m.deviceDownloads[deviceID]
 	m.mut.RUnlock()
 
-	if !ok || !cfg.SharedWith(deviceID) {
+	if !ok || !connected || !cfg.SharedWith(deviceID) {
 		return nil
 	}
 
-	m.mut.RLock()
-	downloads := m.deviceDownloads[deviceID]
-	m.mut.RUnlock()
 	downloads.Update(p.Folder, p.Updates)
 	state := downloads.GetBlockCounts(p.Folder)
 
@@ -2905,6 +2918,9 @@ func (m *model) fileAvailabilityRLocked(cfg config.FolderConfiguration, file pro
 func (m *model) blockAvailabilityFromTemporaryRLocked(cfg config.FolderConfiguration, file protocol.FileInfo, block protocol.BlockInfo) []Availability {
 	var availabilities []Availability
 	for _, device := range cfg.Devices {
+		if m.remoteFolderStates[device.DeviceID][cfg.ID] != remoteFolderValid || len(m.deviceConnIDs[device.DeviceID]) == 0 {
+			continue
+		}
 		if m.deviceDownloads[device.DeviceID].Has(cfg.ID, file.Name, file.Version, int(block.Offset/int64(file.BlockSize()))) {
 			availabilities = append(availabilities, Availability{ID: device.DeviceID, FromTemporary: true})
 		}

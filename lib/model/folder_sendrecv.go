@@ -59,7 +59,6 @@ type copyBlocksState struct {
 	*sharedPullerState
 
 	blocks []protocol.BlockInfo
-	have   int
 }
 
 // Which filemode bits to preserve
@@ -245,6 +244,8 @@ func (f *sendReceiveFolder) pull(ctx context.Context) (bool, error) {
 // might have failed). One puller iteration handles all files currently
 // flagged as needed in the folder.
 func (f *sendReceiveFolder) pullerIteration(ctx context.Context, scanChan chan<- string) (int, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	f.errorsMut.Lock()
 	f.tempPullErrors = make(map[string]string)
 	f.errorsMut.Unlock()
@@ -262,9 +263,16 @@ func (f *sendReceiveFolder) pullerIteration(ctx context.Context, scanChan chan<-
 	f.sl.DebugContext(ctx, "Starting puller iteration", "copiers", f.Copiers, "pullerPendingKiB", f.PullerMaxPendingKiB)
 
 	var changed int // only read after updateWg closes
+	var updateErr error
 	updateWg.Go(func() {
-		// dbUpdaterRoutine finishes when dbUpdateChan is closed
-		changed = f.dbUpdaterRoutine(dbUpdateChan)
+		changed, updateErr = f.dbUpdaterRoutine(dbUpdateChan)
+		if updateErr != nil {
+			// Stop new work and drain accepted jobs so writers don't hang.
+			// The next scan reconciles any files already installed on disk.
+			cancel()
+			for range dbUpdateChan {
+			}
+		}
 	})
 
 	for range f.Copiers {
@@ -310,6 +318,10 @@ func (f *sendReceiveFolder) pullerIteration(ctx context.Context, scanChan chan<-
 
 	f.queue.Reset()
 
+	if updateErr != nil {
+		f.ScheduleScan()
+		return changed, fmt.Errorf("recording received files: %w", updateErr)
+	}
 	return changed, err
 }
 
@@ -498,16 +510,10 @@ nextFile:
 			continue
 		}
 
-		// Verify we have space to handle the file before we start
-		// creating temp files etc.
-		if err := f.CheckAvailableSpace(uint64(fi.Size)); err != nil { //nolint:gosec
-			f.newPullError(fileName, err)
-			f.queue.Done(fileName)
-			continue
-		}
-
 		if err := f.handleFile(ctx, fi, copyChan); err != nil {
 			f.newPullError(fileName, err)
+			// No state reached the finisher, so release the queue slot here.
+			f.queue.Done(fileName)
 		}
 	}
 
@@ -532,6 +538,10 @@ func (f *sendReceiveFolder) processDeletions(ctx context.Context, fileDeletions 
 		default:
 		}
 
+		if err := f.checkPullVersion(file); err != nil {
+			f.newPullError(file.Name, err)
+			continue
+		}
 		f.deleteFile(file, dbUpdateChan, scanChan)
 	}
 
@@ -544,6 +554,10 @@ func (f *sendReceiveFolder) processDeletions(ctx context.Context, fileDeletions 
 		}
 
 		dir := dirDeletions[len(dirDeletions)-i-1]
+		if err := f.checkPullVersion(dir); err != nil {
+			f.newPullError(dir.Name, err)
+			continue
+		}
 		f.sl.DebugContext(ctx, "Deleting directory", slogutil.FilePath(dir.Name))
 		f.deleteDir(dir, dbUpdateChan, scanChan)
 	}
@@ -1160,26 +1174,49 @@ func (f *sendReceiveFolder) handleFile(ctx context.Context, file protocol.FileIn
 		return err
 	}
 
-	have, _ := blockDiff(curFile.Blocks, file.Blocks)
-
 	tempName := fs.TempName(file.Name)
 
 	populateOffsets(file.Blocks)
 
-	blocks := append([]protocol.BlockInfo{}, file.Blocks...)
-	reused := make([]int, 0, len(file.Blocks))
-
+	var partial []protocol.BlockInfo
 	if f.Type != config.FolderTypeReceiveEncrypted {
-		blocks, reused = f.reuseBlocks(ctx, blocks, reused, file, tempName)
+		partial, err = f.partialBlocks(ctx, file, tempName)
+		if err != nil {
+			return fmt.Errorf("checking partial file: %w", err)
+		}
+	}
+	// Compare at the actual offset. A matching hash at another position
+	// does not make this range available. Avoid formatting one key per block.
+	blocks := make([]protocol.BlockInfo, 0, len(file.Blocks))
+	reused := make([]int, 0, len(file.Blocks))
+	needed := file.Size
+	for i, block := range file.Blocks {
+		if i < len(partial) && sameBlock(partial[i], block) {
+			reused = append(reused, i)
+			needed -= int64(block.Size)
+		} else {
+			blocks = append(blocks, block)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Reused ranges already occupy their place in the destination. Asking
+	// for the whole file again can indefinitely block a nearly finished pull.
+	if needed < 0 {
+		return errors.New("partial blocks exceed requested file size")
+	}
+	if err := f.CheckAvailableSpace(uint64(needed)); err != nil { //nolint:gosec
+		return err
 	}
 
 	// The sharedpullerstate will know which flags to use when opening the
 	// temp file depending if we are reusing any blocks or not.
-	if len(reused) == 0 {
-		// Otherwise, discard the file ourselves in order for the
-		// sharedpuller not to panic when it fails to exclusively create a
-		// file which already exists
-		f.inWritableDir(f.mtimefs.Remove, tempName)
+	if len(reused) == 0 && (partial != nil || f.Type == config.FolderTypeReceiveEncrypted) {
+		// Discard an obsolete temporary file before exclusive creation.
+		if err := f.inWritableDir(f.mtimefs.Remove, tempName); err != nil && !fs.IsNotExist(err) {
+			return fmt.Errorf("discarding obsolete partial file: %w", err)
+		}
 	}
 
 	// Reorder blocks
@@ -1199,50 +1236,37 @@ func (f *sendReceiveFolder) handleFile(ctx context.Context, file protocol.FileIn
 	cs := copyBlocksState{
 		sharedPullerState: s,
 		blocks:            blocks,
-		have:              len(have),
 	}
 
 	copyChan <- cs
 	return nil
 }
 
-func (f *sendReceiveFolder) reuseBlocks(ctx context.Context, blocks []protocol.BlockInfo, reused []int, file protocol.FileInfo, tempName string) ([]protocol.BlockInfo, []int) {
-	// Check for an old temporary file which might have some blocks we could
-	// reuse.
-	tempBlocks, err := scanner.HashFile(ctx, f.ID, f.mtimefs, tempName, file.BlockSize(), nil)
-	if err != nil {
-		var caseErr *fs.CaseConflictError
-		if errors.As(err, &caseErr) {
-			if rerr := f.mtimefs.Rename(caseErr.Real, tempName); rerr == nil {
-				tempBlocks, err = scanner.HashFile(ctx, f.ID, f.mtimefs, tempName, file.BlockSize(), nil)
-			}
+func sameBlock(a, b protocol.BlockInfo) bool {
+	return a.Offset == b.Offset && a.Size == b.Size && bytes.Equal(a.Hash, b.Hash)
+}
+
+// Only absence means a fresh download. Cancellation, a sharing violation
+// or an interrupted read must leave the partial file for the next pull.
+func (f *sendReceiveFolder) partialBlocks(ctx context.Context, file protocol.FileInfo, name string) ([]protocol.BlockInfo, error) {
+	info, err := f.mtimefs.Lstat(name)
+	var caseErr *fs.CaseConflictError
+	if errors.As(err, &caseErr) {
+		if err = f.mtimefs.Rename(caseErr.Real, name); err != nil {
+			return nil, err
 		}
+		info, err = f.mtimefs.Lstat(name)
+	}
+	if fs.IsNotExist(err) {
+		return nil, nil
 	}
 	if err != nil {
-		return blocks, reused
+		return nil, err
 	}
-
-	// Check for any reusable blocks in the temp file
-	tempCopyBlocks, _ := blockDiff(tempBlocks, file.Blocks)
-
-	// block.String() returns a string unique to the block
-	existingBlocks := make(map[string]struct{}, len(tempCopyBlocks))
-	for _, block := range tempCopyBlocks {
-		existingBlocks[block.String()] = struct{}{}
+	if !info.IsRegular() || info.IsSymlink() {
+		return nil, errors.New("expected a regular partial file")
 	}
-
-	// Since the blocks are already there, we don't need to get them.
-	blocks = blocks[:0]
-	for i, block := range file.Blocks {
-		_, ok := existingBlocks[block.String()]
-		if !ok {
-			blocks = append(blocks, block)
-		} else {
-			reused = append(reused, i)
-		}
-	}
-
-	return blocks, reused
+	return scanner.HashFile(ctx, f.ID, f.mtimefs, name, file.BlockSize(), nil)
 }
 
 // blockDiff returns lists of common and missing (to transform src into tgt)
@@ -1715,6 +1739,7 @@ func (f *sendReceiveFolder) performFinish(file, curFile protocol.FileInfo, hasCu
 		return fmt.Errorf("setting metadata: %w", err)
 	}
 
+	var readOnly fs.FileMode
 	if stat, err := f.mtimefs.Lstat(file.Name); err == nil {
 		// There is an old file or directory already in place. We need to
 		// handle that.
@@ -1732,6 +1757,13 @@ func (f *sendReceiveFolder) performFinish(file, curFile protocol.FileInfo, hasCu
 			err = f.inWritableDir(func(name string) error {
 				return f.moveForConflict(name, file.ModifiedBy.String(), scanChan)
 			}, curFile.Name)
+		} else if stat.IsRegular() && !stat.IsSymlink() && f.versioner == nil {
+			// A same-directory replacement can retain the old file right up
+			// to the rename. In particular, a locked target on Windows must
+			// not disappear because the final rename failed.
+			if build.IsWindows && stat.Mode()&0o200 == 0 {
+				readOnly = stat.Mode()
+			}
 		} else {
 			err = f.deleteItemOnDisk(curFile, scanChan)
 		}
@@ -1744,7 +1776,19 @@ func (f *sendReceiveFolder) performFinish(file, curFile protocol.FileInfo, hasCu
 
 	// Replace the original content with the new one. If it didn't work,
 	// leave the temp file in place for reuse.
-	if err := osutil.RenameOrCopy(f.CopyRangeMethod.ToFS(), f.mtimefs, f.mtimefs, tempName, file.Name); err != nil {
+	err := f.inWritableDir(func(name string) error {
+		if readOnly != 0 {
+			if err := f.mtimefs.Chmod(name, readOnly|0o200); err != nil {
+				return err
+			}
+		}
+		err := f.mtimefs.Rename(tempName, name)
+		if err != nil && readOnly != 0 {
+			return errors.Join(err, f.mtimefs.Chmod(name, readOnly))
+		}
+		return err
+	}, file.Name)
+	if err != nil {
 		return fmt.Errorf("replacing file: %w", err)
 	}
 
@@ -1756,6 +1800,47 @@ func (f *sendReceiveFolder) performFinish(file, curFile protocol.FileInfo, hasCu
 	return nil
 }
 
+// A new release or revert can arrive while a large file is downloading.
+// Keep the partial file for reuse if the queued version is no longer current.
+func (f *sendReceiveFolder) checkPullVersion(file protocol.FileInfo) error {
+	current, ok, err := f.db.GetGlobalFile(f.folderID, file.Name)
+	if err != nil {
+		return err
+	}
+	if !ok || current.IsInvalid() || file.Type != current.Type || file.IsDeleted() != current.IsDeleted() ||
+		!file.Version.Equal(current.Version) || (!file.IsDeleted() && !file.BlocksEqual(current)) {
+		return errors.New("requested version changed during transfer")
+	}
+	return nil
+}
+
+// A resumed transfer may have been interrupted for hours, and range copies
+// may have read different bytes after checking the source. Verify the closed
+// result before moving the current version or advertising a completed file.
+func (f *sendReceiveFolder) verifyPartial(ctx context.Context, state *sharedPullerState) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	info, err := f.mtimefs.Lstat(state.tempName)
+	if err != nil {
+		return err
+	}
+	if !info.IsRegular() || info.IsSymlink() || info.Size() != state.file.Size {
+		return errors.New("unexpected partial file type or length")
+	}
+	if f.Type == config.FolderTypeReceiveEncrypted || (state.reused == 0 && (state.copyTotal == 0 || f.CopyRangeMethod == config.CopyRangeMethodStandard)) {
+		return nil
+	}
+	got, err := scanner.HashFile(ctx, f.ID, f.mtimefs, state.tempName, state.file.BlockSize(), nil)
+	if err != nil {
+		return err
+	}
+	if !slices.EqualFunc(got, state.file.Blocks, sameBlock) {
+		return errors.New("partial file does not match the requested version")
+	}
+	return ctx.Err()
+}
+
 func (f *sendReceiveFolder) finisherRoutine(ctx context.Context, in <-chan *sharedPullerState, dbUpdateChan chan<- dbUpdateJob, scanChan chan<- string) {
 	for state := range in {
 		if closed, err := state.finalClose(); closed {
@@ -1763,6 +1848,12 @@ func (f *sendReceiveFolder) finisherRoutine(ctx context.Context, in <-chan *shar
 
 			f.queue.Done(state.file.Name)
 
+			if err == nil {
+				err = f.verifyPartial(ctx, state)
+			}
+			if err == nil {
+				err = f.checkPullVersion(state.file)
+			}
 			if err == nil {
 				err = f.performFinish(state.file, state.curFile, state.hasCurFile, state.tempName, dbUpdateChan, scanChan)
 			}
@@ -1810,7 +1901,7 @@ func (f *sendReceiveFolder) Jobs(page, perpage int) ([]string, []string, int) {
 
 // dbUpdaterRoutine aggregates db updates and commits them in batches no
 // larger than 1000 items, and no more delayed than 2 seconds.
-func (f *sendReceiveFolder) dbUpdaterRoutine(dbUpdateChan <-chan dbUpdateJob) int {
+func (f *sendReceiveFolder) dbUpdaterRoutine(dbUpdateChan <-chan dbUpdateJob) (int, error) {
 	const maxBatchTime = 2 * time.Second
 
 	changed := 0
@@ -1827,7 +1918,10 @@ func (f *sendReceiveFolder) dbUpdaterRoutine(dbUpdateChan <-chan dbUpdateJob) in
 
 		// All updates to file/folder objects that originated remotely
 		// (across the network) use this call to updateLocals
-		f.updateLocalsFromPulling(files)
+		if err := f.updateLocalsFromPulling(files); err != nil {
+			return err
+		}
+		changed += len(files)
 
 		if found {
 			f.ReceivedFile(lastFile.Name, lastFile.IsDeleted())
@@ -1846,7 +1940,7 @@ loop:
 			}
 
 			switch job.jobType {
-			case dbUpdateHandleFile, dbUpdateShortcutFile:
+			case dbUpdateHandleFile, dbUpdateShortcutFile, dbUpdateDeleteFile, dbUpdateDeleteDir:
 				changedDirs[filepath.Dir(job.file.Name)] = struct{}{}
 			case dbUpdateHandleDir:
 				changedDirs[job.file.Name] = struct{}{}
@@ -1855,9 +1949,9 @@ loop:
 				// and invalidated files are db only changes -> no sync
 			}
 
-			// For some reason we seem to care about file deletions and
-			// content modification, but not about metadata and dirs/symlinks.
-			if !job.file.IsInvalid() && job.jobType&(dbUpdateHandleFile|dbUpdateDeleteFile) != 0 {
+			// Job types are sequential values, not a bit mask. Record only
+			// received file contents or a deletion after the batch commits.
+			if !job.file.IsInvalid() && (job.jobType == dbUpdateHandleFile || job.jobType == dbUpdateDeleteFile) {
 				found = true
 				lastFile = job.file
 			}
@@ -1865,16 +1959,19 @@ loop:
 			job.file.Sequence = 0
 
 			batch.Append(job.file)
-			batch.FlushIfFull()
-			changed++
+			if err := batch.FlushIfFull(); err != nil {
+				return changed, err
+			}
 
 		case <-tick.C:
-			batch.Flush()
+			if err := batch.Flush(); err != nil {
+				return changed, err
+			}
 		}
 	}
 
-	batch.Flush()
-	return changed
+	err := batch.Flush()
+	return changed, err
 }
 
 func (f *sendReceiveFolder) fsyncDirs(changedDirs map[string]struct{}) {
@@ -2255,7 +2352,10 @@ func (f *sendReceiveFolder) inWritableDir(fn func(string) error, path string) er
 
 func (f *sendReceiveFolder) limitedWriteAt(ctx context.Context, fd io.WriterAt, data []byte, offset int64) error {
 	return f.withLimiter(ctx, func() error {
-		_, err := fd.WriteAt(data, offset)
+		n, err := fd.WriteAt(data, offset)
+		if err == nil && n != len(data) {
+			return io.ErrShortWrite
+		}
 		return err
 	})
 }

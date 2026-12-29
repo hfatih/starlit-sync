@@ -16,6 +16,7 @@ import (
 
 	"github.com/syncthing/syncthing/internal/db"
 	"github.com/syncthing/syncthing/internal/itererr"
+	"github.com/syncthing/syncthing/internal/slogutil"
 	"github.com/syncthing/syncthing/lib/config"
 	"github.com/syncthing/syncthing/lib/events"
 	"github.com/syncthing/syncthing/lib/protocol"
@@ -45,6 +46,7 @@ type indexHandler struct {
 	// incremented because nothing was sent to the other side.
 	localPrevSequence int64 // the highest sequence number we've seen in our FileInfos
 	sentPrevSequence  int64 // the highest sequence number we've sent to the peer
+	remoteMaxSequence int64 // peer's announced sequence at this connection's handshake
 
 	cond   *sync.Cond
 	paused bool
@@ -135,6 +137,7 @@ func newIndexHandler(conn protocol.Connection, downloads *deviceDownloadState, f
 		folderIsReceiveEncrypted: folder.Type == config.FolderTypeReceiveEncrypted,
 		localPrevSequence:        startSequence,
 		sentPrevSequence:         startSequence,
+		remoteMaxSequence:        startInfo.remote.MaxSequence,
 		evLogger:                 evLogger,
 
 		sdb:    sdb,
@@ -535,13 +538,13 @@ func (r *indexHandlerRegistry) Serve(ctx context.Context) error {
 
 func (r *indexHandlerRegistry) startLocked(folder config.FolderConfiguration, runner service, startInfo *clusterConfigDeviceInfo) error {
 	r.indexHandlers.RemoveAndWait(folder.ID, 0)
-	delete(r.startInfos, folder.ID)
 
 	is, err := newIndexHandler(r.conn, r.downloads, folder, r.sdb, runner, startInfo, r.evLogger)
 	if err != nil {
 		return err
 	}
 	r.indexHandlers.Add(folder.ID, is)
+	delete(r.startInfos, folder.ID)
 
 	// This new connection might help us get in sync.
 	runner.SchedulePull()
@@ -552,7 +555,7 @@ func (r *indexHandlerRegistry) startLocked(folder config.FolderConfiguration, ru
 // If it is paused, the given startInfo is stored to start the sender once the
 // folder is resumed.
 // If an index handler is already running, it will be stopped first.
-func (r *indexHandlerRegistry) AddIndexInfo(folder string, startInfo *clusterConfigDeviceInfo) {
+func (r *indexHandlerRegistry) AddIndexInfo(folder string, startInfo *clusterConfigDeviceInfo) error {
 	r.mut.Lock()
 	defer r.mut.Unlock()
 
@@ -563,9 +566,9 @@ func (r *indexHandlerRegistry) AddIndexInfo(folder string, startInfo *clusterCon
 	if !ok {
 		l.Debugf("Pending index handler for device %v and folder %v", r.conn.DeviceID().Short(), folder)
 		r.startInfos[folder] = startInfo
-		return
+		return nil
 	}
-	_ = r.startLocked(folderState.cfg, folderState.runner, startInfo) // XXX error handling...
+	return r.startLocked(folderState.cfg, folderState.runner, startInfo)
 }
 
 // Remove stops a running index handler or removes one pending to be started.
@@ -648,8 +651,14 @@ func (r *indexHandlerRegistry) folderRunningLocked(folder config.FolderConfigura
 			r.indexHandlers.RemoveAndWait(folder.ID, 0)
 			l.Debugf("Removed index handler for device %v and folder %v in resume", r.conn.DeviceID().Short(), folder.ID)
 		}
-		_ = r.startLocked(folder, runner, info) // XXX error handling...
-		delete(r.startInfos, folder.ID)
+		if err := r.startLocked(folder, runner, info); err != nil {
+			// The peer connected during a local pause. With no index
+			// handler we cannot send the release. Request a fresh handshake
+			// asynchronously so the registry lock can be released.
+			slog.Warn("Cannot resume folder index", folder.LogAttr(), r.conn.DeviceID().LogAttr(), slogutil.Error(err))
+			go r.conn.Close(err)
+			return
+		}
 		l.Debugf("Started index handler for device %v and folder %v in resume", r.conn.DeviceID().Short(), folder.ID)
 	} else if isOk {
 		l.Debugf("Resuming index handler for device %v and folder %v", r.conn.DeviceID().Short(), folder)

@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/syncthing/syncthing/lib/config"
+	"github.com/syncthing/syncthing/lib/protocol"
 )
 
 // ApplyLocalChange serializes a restore and the following rehash with pulls,
@@ -85,4 +86,77 @@ func (m *model) RehashLocalChanges(id string, paths []string) error {
 		runner.ScheduleForceRescan(path)
 	}
 	return nil
+}
+
+// ReleaseIndex reads the requested paths from one device's announced index.
+// A cached index from a previous connection cannot confirm a new release.
+func (m *model) ReleaseIndex(ctx context.Context, folder string, device protocol.DeviceID, paths []string) ([]protocol.FileInfo, string, error) {
+	handler, status := m.releasePeer(folder, device)
+	if status != "" {
+		return nil, status, nil
+	}
+	seq, err := m.sdb.GetDeviceSequence(folder, device)
+	if err != nil {
+		return nil, "", err
+	}
+	if handler != nil && seq < handler.remoteMaxSequence {
+		return nil, "indexing", nil
+	}
+	files := make([]protocol.FileInfo, len(paths))
+	for i, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
+		}
+		file, ok, err := m.sdb.GetDeviceFile(folder, device, path)
+		if err != nil {
+			return nil, "", err
+		}
+		if ok {
+			files[i] = file
+		}
+	}
+	end, err := m.sdb.GetDeviceSequence(folder, device)
+	if err != nil {
+		return nil, "", err
+	}
+	current, status := m.releasePeer(folder, device)
+	if status != "" {
+		return nil, status, nil
+	}
+	if seq != end || handler != current {
+		return nil, "indexing", nil
+	}
+	return files, "", nil
+}
+
+func (m *model) releasePeer(folder string, device protocol.DeviceID) (*indexHandler, string) {
+	m.mut.RLock()
+	defer m.mut.RUnlock()
+	if m.checkFolderRunningRLocked(folder) != nil {
+		return nil, "paused"
+	}
+	if device == protocol.LocalDeviceID {
+		return nil, ""
+	}
+	if len(m.deviceConnIDs[device]) == 0 {
+		return nil, "offline"
+	}
+	if state := m.remoteFolderStates[device][folder]; state != remoteFolderValid {
+		return nil, state.String()
+	}
+	registry, ok := m.indexHandlers.Get(device)
+	if !ok || m.connections[registry.conn.ConnectionID()] == nil {
+		return nil, "indexing"
+	}
+	// The registry owns its service map. Never wait on an incoming index
+	// transaction with the model lock held.
+	if !registry.mut.TryLock() {
+		return nil, "indexing"
+	}
+	defer registry.mut.Unlock()
+	handler, ok := registry.indexHandlers.Get(folder)
+	if !ok || handler.paused {
+		return nil, "indexing"
+	}
+	return handler, ""
 }

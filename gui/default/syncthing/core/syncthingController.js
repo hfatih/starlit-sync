@@ -766,13 +766,11 @@ angular.module('syncthing.core')
             }
             if (total == 0) {
                 $scope.completion[device]._total = 100;
-                $scope.completion[device]._needBytes = 0;
-                $scope.completion[device]._needItems = 0;
             } else {
                 $scope.completion[device]._total = Math.floor(100 * (1 - needed / total));
-                $scope.completion[device]._needBytes = needed;
-                $scope.completion[device]._needItems = items + deletes;
             }
+            $scope.completion[device]._needBytes = needed;
+            $scope.completion[device]._needItems = items + deletes;
 
             if (needed == 0 && deletes + items > 0 ) {
                 // We don't need any data, but we have deletes or

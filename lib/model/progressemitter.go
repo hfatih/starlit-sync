@@ -19,16 +19,17 @@ import (
 )
 
 type ProgressEmitter struct {
-	cfg                config.Wrapper
-	registry           map[string]map[string]*sharedPullerState // folder: name: puller
-	interval           time.Duration
-	minBlocks          int
-	sentDownloadStates map[protocol.DeviceID]*sentDownloadState // States representing what we've sent to the other peer via DownloadProgress messages.
-	connections        map[protocol.DeviceID]protocol.Connection
-	foldersByConns     map[protocol.DeviceID][]string
-	disabled           bool
-	evLogger           events.Logger
-	mut                sync.Mutex
+	cfg                  config.Wrapper
+	registry             map[string]map[string]*sharedPullerState // folder: name: puller
+	interval             time.Duration
+	minBlocks            int
+	sentDownloadStates   map[protocol.DeviceID]*sentDownloadState // States representing what we've sent to the other peer via DownloadProgress messages.
+	connections          map[protocol.DeviceID]protocol.Connection
+	foldersByConns       map[protocol.DeviceID][]string
+	disabled             bool
+	subscriptionsChanged bool
+	evLogger             events.Logger
+	mut                  sync.Mutex
 
 	timer *time.Timer
 }
@@ -88,7 +89,8 @@ func (t *ProgressEmitter) Serve(ctx context.Context) error {
 				}
 			}
 
-			if !newLastUpdated.Equal(lastUpdate) || newCount != lastCount {
+			if t.subscriptionsChanged || !newLastUpdated.Equal(lastUpdate) || newCount != lastCount {
+				t.subscriptionsChanged = false
 				lastUpdate = newLastUpdated
 				lastCount = newCount
 				t.sendDownloadProgressEventLocked()
@@ -310,6 +312,11 @@ func (t *ProgressEmitter) emptyLocked() bool {
 func (t *ProgressEmitter) temporaryIndexSubscribe(conn protocol.Connection, folders []string) {
 	t.mut.Lock()
 	defer t.mut.Unlock()
+	if previous := t.connections[conn.DeviceID()]; previous == nil || previous.ConnectionID() != conn.ConnectionID() {
+		// A new connection has not seen the previous connection's deltas.
+		delete(t.sentDownloadStates, conn.DeviceID())
+	}
+	t.subscriptionsChanged = true
 	t.connections[conn.DeviceID()] = conn
 	t.foldersByConns[conn.DeviceID()] = folders
 }
@@ -317,6 +324,10 @@ func (t *ProgressEmitter) temporaryIndexSubscribe(conn protocol.Connection, fold
 func (t *ProgressEmitter) temporaryIndexUnsubscribe(conn protocol.Connection) {
 	t.mut.Lock()
 	defer t.mut.Unlock()
+	if current := t.connections[conn.DeviceID()]; current == nil || current.ConnectionID() != conn.ConnectionID() {
+		return
+	}
+	delete(t.sentDownloadStates, conn.DeviceID())
 	delete(t.connections, conn.DeviceID())
 	delete(t.foldersByConns, conn.DeviceID())
 }

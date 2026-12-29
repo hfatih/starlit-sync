@@ -18,6 +18,7 @@ import (
 	"github.com/syncthing/syncthing/lib/config"
 	"github.com/syncthing/syncthing/lib/fs"
 	"github.com/syncthing/syncthing/lib/osutil"
+	"github.com/syncthing/syncthing/lib/protocol"
 )
 
 type Request struct {
@@ -87,15 +88,18 @@ type Board struct {
 
 type Reply struct {
 	*Board
-	File    *Change  `json:"file,omitempty"`
-	Files   []Change `json:"files,omitempty"`
-	Diff    string   `json:"diff,omitempty"`
-	Edits   []Edit   `json:"edits,omitempty"`
-	Warning string   `json:"warning,omitempty"`
+	Delivery *Delivery `json:"delivery,omitempty"`
+	File     *Change   `json:"file,omitempty"`
+	Files    []Change  `json:"files,omitempty"`
+	Diff     string    `json:"diff,omitempty"`
+	Edits    []Edit    `json:"edits,omitempty"`
+	Warning  string    `json:"warning,omitempty"`
 }
 
 type Service struct {
 	mu            sync.Mutex
+	LocalID       protocol.DeviceID
+	ReadIndex     func(context.Context, string, protocol.DeviceID, []string) ([]protocol.FileInfo, string, error)
 	History       *History
 	Data          string
 	Config        config.Wrapper
@@ -357,6 +361,14 @@ func (s *Service) Run(ctx context.Context, q Request) (Reply, error) {
 		return res, errors.New("Recover the interrupted release first")
 	}
 	item := p.get(q.ID)
+	if q.Action == "delivery" {
+		if item == nil || item.State != "published" || item.Release == "" || q.Commit != item.Release || q.Revision != len(item.History) {
+			return Reply{}, errors.New("Review changed. Refresh and inspect it again.")
+		}
+		// No board replay or Git mutation on a delivery check.
+		status, err := s.delivery(ctx, p, item)
+		return Reply{Delivery: status}, err
+	}
 	// A commit survives hold/reapprove and close/reopen cycles. Bind every
 	// decision to the exact history shown to the caller as well as the bytes.
 	switch q.Action {

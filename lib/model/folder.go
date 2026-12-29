@@ -419,11 +419,22 @@ func (f *folder) pull(ctx context.Context) (success bool, err error) {
 		return true, nil
 	}
 
+	startTime := time.Now()
 	defer func() {
-		if success {
+		if success && err == nil {
 			// We're good, reset the pause interval.
 			f.pullPause = f.pullBasePause()
+			return
 		}
+		if ctx.Err() != nil || svcutil.IsFatal(err) {
+			return
+		}
+		// The old timer was stopped on entry. Re-arm it even on an early
+		// health or database failure. A long transfer must not add its entire
+		// runtime to the wait after losing the connection.
+		delay := f.pullPause + min(time.Since(startTime), f.pullPause)
+		f.sl.InfoContext(ctx, "Folder failed to sync, will be retried", slog.String("wait", stringutil.NiceDurationString(delay)))
+		f.pullFailTimer.Reset(delay)
 	}()
 
 	// Abort early (before acquiring a limiter token) if there's a folder
@@ -459,8 +470,6 @@ func (f *folder) pull(ctx context.Context) (success bool, err error) {
 		defer f.ioLimiter.Give(1)
 	}
 
-	startTime := time.Now()
-
 	// Check if the ignore patterns changed.
 	oldHash := f.ignores.Hash()
 	defer func() {
@@ -475,18 +484,7 @@ func (f *folder) pull(ctx context.Context) (success bool, err error) {
 	}
 	f.setError(ctx, nil)
 
-	success, err = f.puller.pull(ctx)
-
-	if success && err == nil {
-		return true, nil
-	}
-
-	// Pulling failed, try again later.
-	delay := f.pullPause + time.Since(startTime)
-	f.sl.InfoContext(ctx, "Folder failed to sync, will be retried", slog.String("wait", stringutil.NiceDurationString(delay)))
-	f.pullFailTimer.Reset(delay)
-
-	return false, err
+	return f.puller.pull(ctx)
 }
 
 func (f *folder) scanSubdirs(ctx context.Context, subDirs []string) error {

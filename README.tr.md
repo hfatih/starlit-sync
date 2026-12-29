@@ -6,6 +6,8 @@ Yumuşak pembe Starlit teması ve daha kolay senkronizasyon ayarları sunan bir 
 
 Temel sürüm [Syncthing v2.2.0](https://github.com/syncthing/syncthing/releases/tag/v2.2.0). Starlit Sync ile standart Syncthing birbirine bağlanabilir.
 
+**v2.2.0-starlit.12 · Teslimat ve kesilen indirmeler** Alıcı yarım dosyadaki doğrulanmış blokları kullanır. Yayımlanan PR üzerinden her alıcının son bildirdiği dosyaları kontrol edebilirsin. [Teslimat kılavuzu](docs/LOCAL-GIT.tr.md#teslimatı-kontrol-et) · [Doğrulama kapsamı](docs/VERIFICATION.md)
+
 **v2.2.0-starlit.11 · Kesinti kurtarması** Gönderimde ve geri almada ilerleme dosya bazında kaydedilir. Bağlantı koparsa arayüz yazma işlemini tekrarlamadan yerel durumu sorgular. [Kurtarma kılavuzu](docs/LOCAL-GIT.tr.md#geri-alma-ve-yarım-kalan-işlemler) · [Doğrulama kapsamı](docs/VERIFICATION.md)
 
 **v2.2.0-starlit.10 · Eşitleme çakışmaları ve kurtarma** Git’ten geri yüklemeyi Syncthing’in klasör işlemleriyle sıraya koyar. Seçilen dosyalardaki çakışma kopyalarını denetler ve yarım kalmış gönderimlerle örtüşen paylaşımları korur. [Kurtarma kılavuzu](docs/LOCAL-GIT.tr.md) · [Doğrulama kapsamı](docs/VERIFICATION.md)
@@ -132,7 +134,7 @@ go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
 Linux/macOS:
 
 ```sh
-go run build.go -no-upgrade -version v2.2.0-starlit.11 build syncthing
+go run build.go -no-upgrade -version v2.2.0-starlit.12 build syncthing
 ./starlit-sync serve
 ```
 

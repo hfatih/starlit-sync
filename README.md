@@ -6,6 +6,8 @@ A [Syncthing](https://github.com/syncthing/syncthing) fork with the soft pink St
 
 Based on [Syncthing v2.2.0](https://github.com/syncthing/syncthing/releases/tag/v2.2.0). Starlit Sync and standard Syncthing can connect to each other.
 
+**v2.2.0-starlit.12 · Transfer recovery and receipt checks** reuses verified ranges in partial downloads and adds an on-demand comparison with each recipient’s announced file versions. [Delivery guide](docs/LOCAL-GIT.md#check-delivery) · [Verification scope](docs/VERIFICATION.md)
+
 **v2.2.0-starlit.11 · Interrupted releases** tracks each file during publishing and rollback. After a lost response the UI checks local status without repeating the write. [Recovery guide](docs/LOCAL-GIT.md#sync-conflicts-and-interrupted-releases) · [Verification scope](docs/VERIFICATION.md)
 
 **v2.2.0-starlit.10 · Sync conflicts and recovery** coordinates Git restores with the Syncthing folder worker, checks selected files for conflict copies and protects interrupted releases across overlapping shares. [Recovery guide](docs/LOCAL-GIT.md) · [Verification scope](docs/VERIFICATION.md)
@@ -132,7 +134,7 @@ go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
 On Linux/macOS:
 
 ```sh
-go run build.go -no-upgrade -version v2.2.0-starlit.11 build syncthing
+go run build.go -no-upgrade -version v2.2.0-starlit.12 build syncthing
 ./starlit-sync serve
 ```
 

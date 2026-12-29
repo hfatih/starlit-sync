@@ -15,11 +15,11 @@ import (
 // sentFolderFileDownloadState represents a state of what we've announced as available
 // to some remote device for a specific file.
 type sentFolderFileDownloadState struct {
-	blockIndexes []int
-	version      protocol.Vector
-	updated      time.Time
-	created      time.Time
-	blockSize    int
+	blockCount int
+	version    protocol.Vector
+	updated    time.Time
+	created    time.Time
+	blockSize  int
 }
 
 // sentFolderDownloadState represents a state of what we've announced as available
@@ -40,9 +40,8 @@ func (s *sentFolderDownloadState) update(pullers []*sharedPullerState) []protoco
 
 		seen[name] = struct{}{}
 
-		pullerBlockIndexes := puller.Available()
+		pullerBlockIndexes, pullerBlockIndexesUpdated := puller.availableSnapshot()
 		pullerVersion := puller.file.Version
-		pullerBlockIndexesUpdated := puller.AvailableUpdated()
 		pullerCreated := puller.created
 		pullerBlockSize := puller.file.BlockSize()
 
@@ -53,11 +52,11 @@ func (s *sentFolderDownloadState) update(pullers []*sharedPullerState) []protoco
 			// Only send an update if the file actually has some blocks.
 			if len(pullerBlockIndexes) > 0 {
 				s.files[name] = &sentFolderFileDownloadState{
-					blockIndexes: pullerBlockIndexes,
-					updated:      pullerBlockIndexesUpdated,
-					version:      pullerVersion,
-					created:      pullerCreated,
-					blockSize:    pullerBlockSize,
+					blockCount: len(pullerBlockIndexes),
+					updated:    pullerBlockIndexesUpdated,
+					version:    pullerVersion,
+					created:    pullerCreated,
+					blockSize:  pullerBlockSize,
 				}
 
 				updates = append(updates, protocol.FileDownloadProgressUpdate{
@@ -72,12 +71,13 @@ func (s *sentFolderDownloadState) update(pullers []*sharedPullerState) []protoco
 		}
 
 		// Existing file we've already sent an update for.
-		if pullerBlockIndexesUpdated.Equal(localFile.updated) && pullerVersion.Equal(localFile.version) {
+		if pullerBlockIndexesUpdated.Equal(localFile.updated) && pullerVersion.Equal(localFile.version) &&
+			pullerCreated.Equal(localFile.created) && len(pullerBlockIndexes) == localFile.blockCount {
 			// The file state hasn't changed, go to next.
 			continue
 		}
 
-		if !pullerVersion.Equal(localFile.version) || !pullerCreated.Equal(localFile.created) {
+		if !pullerVersion.Equal(localFile.version) || !pullerCreated.Equal(localFile.created) || len(pullerBlockIndexes) < localFile.blockCount {
 			// The version has changed or the puller was reconstructed due to failure.
 			// Clean up whatever we had for the old file, and advertise the new file.
 			updates = append(updates,
@@ -93,7 +93,7 @@ func (s *sentFolderDownloadState) update(pullers []*sharedPullerState) []protoco
 					BlockIndexes: pullerBlockIndexes,
 					BlockSize:    pullerBlockSize,
 				})
-			localFile.blockIndexes = pullerBlockIndexes
+			localFile.blockCount = len(pullerBlockIndexes)
 			localFile.updated = pullerBlockIndexesUpdated
 			localFile.version = pullerVersion
 			localFile.created = pullerCreated
@@ -101,11 +101,10 @@ func (s *sentFolderDownloadState) update(pullers []*sharedPullerState) []protoco
 			continue
 		}
 
-		// Relies on the fact that sharedPullerState.Available() should always
-		// append.
-		newBlocks := pullerBlockIndexes[len(localFile.blockIndexes):]
-
-		localFile.blockIndexes = append(localFile.blockIndexes, newBlocks...)
+		// Retain only a count per peer, never a writable alias of the
+		// puller's append-only slice.
+		newBlocks := pullerBlockIndexes[localFile.blockCount:]
+		localFile.blockCount = len(pullerBlockIndexes)
 		localFile.updated = pullerBlockIndexesUpdated
 
 		// If there are new blocks, send the update.

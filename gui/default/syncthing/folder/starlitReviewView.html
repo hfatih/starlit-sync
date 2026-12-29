@@ -136,6 +136,24 @@
               <strong class="removed" ng-if="git.deleteCount">{{git.deleteCount}} <span translate>file deletions</span></strong>
               <span ng-if="git.configCount"><span class="fas fa-sliders"></span> {{git.configCount}} <span translate>configuration files</span></span>
             </div>
+            <div ng-if="git.item.release && git.names(git.item)">
+              <div class="review-line">
+                <button class="btn btn-default btn-sm" ng-click="git.checkDelivery()">
+                  <span class="fas fa-cloud-arrow-down" aria-hidden="true"></span> <span translate>Check delivery</span>
+                </button>
+                <small ng-if="git.delivery"><span translate>Last check</span> · {{git.delivery.checked | date:'dd.MM.yyyy HH:mm:ss'}}</small>
+              </div>
+              <p class="help-block" translate>Compares the published files with each recipient’s last reported index. This does not check the running server.</p>
+              <div ng-repeat="device in git.delivery.devices track by device.id" class="alert" ng-class="device.state === 'matched' ? 'alert-success' : 'alert-warning'">
+                <strong title="{{device.id}}" ng-bind="git.deviceName(device.id)"></strong>
+                · <span>{{git.deliveryStates[device.state] | translate}}</span>
+                <span ng-if="device.state === 'matched' || device.state === 'pending'"> · {{device.matched}} / {{git.item.files.length}}</span>
+                <details ng-if="device.pending.length">
+                  <summary>{{device.pending.length}} · <span translate>Unconfirmed files</span></summary>
+                  <div ng-repeat="path in device.pending track by $index"><code ng-bind="path"></code></div>
+                </details>
+              </div>
+            </div>
           </div>
 
           <div ng-if="git.item.files || (git.tab === 'compare' && git.changes.length)">

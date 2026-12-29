@@ -8,6 +8,7 @@ package model
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -50,6 +51,7 @@ type sharedPullerState struct {
 	updated          time.Time       // Time when any of the counters above were last updated
 	closed           bool            // True if the file has been finalClosed.
 	available        []int           // Indexes of the blocks that are available in the temporary file
+	bytesDone        int64           // Exact bytes, including a reused short final block
 	availableUpdated time.Time       // Time when list of available blocks was last updated
 	mut              sync.RWMutex    // Protects the above
 }
@@ -59,6 +61,10 @@ func newSharedPullerState(file protocol.FileInfo, fs fs.Filesystem, folderID, te
 	blocksMap := make(map[string]int, len(curFile.Blocks))
 	for idx, block := range curFile.Blocks {
 		blocksMap[string(block.Hash)] = idx
+	}
+	bytesDone := file.Size
+	for _, block := range blocks {
+		bytesDone -= int64(block.Size)
 	}
 
 	return &sharedPullerState{
@@ -72,6 +78,7 @@ func newSharedPullerState(file protocol.FileInfo, fs fs.Filesystem, folderID, te
 		reused:           len(reused),
 		updated:          time.Now(),
 		available:        reused,
+		bytesDone:        bytesDone,
 		availableUpdated: time.Now(),
 		ignorePerms:      ignorePerms,
 		hasCurFile:       hasCurFile,
@@ -117,11 +124,10 @@ func (w *lockedWriterAt) SyncClose(fsync bool) error {
 	w.mut.Lock()
 	defer w.mut.Unlock()
 	if fsync {
-		if err := w.fd.Sync(); err != nil {
-			// Sync() is nice if it works but not worth failing the
-			// operation over if it fails.
-			l.Debugf("fsync failed: %v", err)
-		}
+		// A delayed I/O error must not promote a partial file to the
+		// final name. Always release the handle for the next pull.
+		err := w.fd.Sync()
+		return errors.Join(err, w.fd.Close())
 	}
 	return w.fd.Close()
 }
@@ -198,34 +204,28 @@ func (s *sharedPullerState) tempFileInWritableDir(_ string) error {
 
 	// Don't truncate symlink files, as that will mean that the path will
 	// contain a bunch of nulls.
-	if s.sparse && !s.file.IsSymlink() {
+	if (s.sparse || s.reused > 0) && !s.file.IsSymlink() {
 		size := s.file.Size
 		// Trailer added to encrypted files
 		if len(s.file.Encrypted) > 0 {
 			size += encryptionTrailerSize(s.file)
 		}
-		// Truncate sets the size of the file. This creates a sparse file or a
-		// space reservation, depending on the underlying filesystem.
-		if err := fd.Truncate(size); err != nil {
-			// The truncate call failed. That can happen in some cases when
-			// space reservation isn't possible or over some network
-			// filesystems... This generally doesn't matter.
-
-			if s.reused > 0 {
-				// ... but if we are attempting to reuse a file we have a
-				// corner case when the old file is larger than the new one
-				// and we can't just overwrite blocks and let the old data
-				// linger at the end. In this case we attempt a delete of
-				// the file and hope for better luck next time, when we
-				// should come around with s.reused == 0.
-
+		// A newer version can be shorter than the partial file, even with
+		// sparse writes disabled. Never leave old bytes behind or discard
+		// verified ranges just because the volume is temporarily unwritable.
+		resize := s.sparse
+		if s.reused > 0 {
+			info, err := fd.Stat()
+			if err != nil {
 				fd.Close()
-
-				if remErr := s.fs.Remove(s.tempName); remErr != nil {
-					l.Debugln("failed to remove temporary file:", remErr)
-				}
-
 				return err
+			}
+			resize = info.Size() > size || (s.sparse && info.Size() < size)
+		}
+		if resize {
+			if err := fd.Truncate(size); err != nil {
+				fd.Close()
+				return fmt.Errorf("sizing partial file: %w", err)
 			}
 		}
 	}
@@ -263,6 +263,7 @@ func (s *sharedPullerState) failed() error {
 func (s *sharedPullerState) copyDone(block protocol.BlockInfo) {
 	s.mut.Lock()
 	s.copyNeeded--
+	s.bytesDone += int64(block.Size)
 	s.updated = time.Now()
 	s.available = append(s.available, int(block.Offset/int64(s.file.BlockSize())))
 	s.availableUpdated = time.Now()
@@ -305,6 +306,7 @@ func (s *sharedPullerState) pullStarted() {
 func (s *sharedPullerState) pullDone(block protocol.BlockInfo) {
 	s.mut.Lock()
 	s.pullNeeded--
+	s.bytesDone += int64(block.Size)
 	s.updated = time.Now()
 	s.available = append(s.available, int(block.Offset/int64(s.file.BlockSize())))
 	s.availableUpdated = time.Now()
@@ -407,8 +409,6 @@ func (s *sharedPullerState) Progress() *PullerProgress {
 	s.mut.RLock()
 	defer s.mut.RUnlock()
 	total := s.reused + s.copyTotal + s.pullTotal
-	done := total - s.copyNeeded - s.pullNeeded
-	file := len(s.file.Blocks)
 	return &PullerProgress{
 		Total:               total,
 		Reused:              s.reused,
@@ -416,8 +416,8 @@ func (s *sharedPullerState) Progress() *PullerProgress {
 		CopiedFromElsewhere: s.copyTotal - s.copyNeeded - s.copyOrigin,
 		Pulled:              s.pullTotal - s.pullNeeded,
 		Pulling:             s.pullNeeded,
-		BytesTotal:          blocksToSize(total, file, s.file.BlockSize(), s.file.Size),
-		BytesDone:           blocksToSize(done, file, s.file.BlockSize(), s.file.Size),
+		BytesTotal:          s.file.Size,
+		BytesDone:           s.bytesDone,
 	}
 }
 
@@ -429,28 +429,10 @@ func (s *sharedPullerState) Updated() time.Time {
 	return t
 }
 
-// AvailableUpdated returns the time last time list of available blocks was updated
-func (s *sharedPullerState) AvailableUpdated() time.Time {
+// Read the append-only prefix and its timestamp under one lock. Otherwise
+// a concurrent write can associate an older prefix with a newer timestamp.
+func (s *sharedPullerState) availableSnapshot() ([]int, time.Time) {
 	s.mut.RLock()
-	t := s.availableUpdated
-	s.mut.RUnlock()
-	return t
-}
-
-// Available returns blocks available in the current temporary file
-func (s *sharedPullerState) Available() []int {
-	s.mut.RLock()
-	blocks := s.available
-	s.mut.RUnlock()
-	return blocks
-}
-
-func blocksToSize(blocks, blocksInFile, blockSize int, fileSize int64) int64 {
-	// The last/only block has somewhere between 1 and blockSize bytes. We do
-	// not know whether the smaller block is part of the blocks and use an
-	// estimate assuming a random chance that the small block is contained.
-	if blocksInFile == 0 {
-		return 0
-	}
-	return int64(blocks)*int64(blockSize) - (int64(blockSize)-fileSize%int64(blockSize))*int64(blocks)/int64(blocksInFile)
+	defer s.mut.RUnlock()
+	return s.available[:len(s.available):len(s.available)], s.availableUpdated
 }
