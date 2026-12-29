@@ -5,7 +5,9 @@
     to avoid confusion where nothing is displayed on the screen for a while.
     Ref: https://forum.syncthing.net/t/reversed-date-in-search-filter/21369/3
     -->
-    <div ng-if="!restoreVersions.versions" translate>Loading data...</div>
+    <div class="alert alert-danger" role="alert" ng-if="restoreVersions.problem" ng-bind="restoreVersions.problem"></div>
+    <div ng-if="!restoreVersions.versions && !restoreVersions.errors" translate>Loading data...</div>
+    <div ng-if="restoreVersions.saving" role="status" translate>Working locally…</div>
     <div ng-if="restoreVersions.versions && !restoreVersions.errors">
       <div id="restoreTree-container">
         <table id="restoreTree">
@@ -49,7 +51,7 @@
     </div>
   </div>
   <div class="modal-footer">
-    <button type="button" class="btn btn-primary btn-sm" data-toggle="modal" data-target="#restore-versions-confirmation" ng-if="restoreVersions.versions" ng-disabled="restoreVersions.selectionCount() < 1">
+    <button type="button" class="btn btn-primary btn-sm" data-toggle="modal" data-target="#restore-versions-confirmation" ng-if="restoreVersions.versions" ng-disabled="restoreVersions.saving || restoreVersions.uncertain || restoreVersions.selectionCount() < 1">
       <span class="fas fa-check"></span>&nbsp;<span translate>Restore</span>
     </button>
     <button type="button" class="btn btn-default btn-sm" data-dismiss="modal">

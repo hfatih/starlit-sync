@@ -1,5 +1,6 @@
 <modal id="revert-override-confirmation" status="danger" icon="{{revertOverrideParams.icon}}" heading="{{revertOverrideParams.heading}}" large="no" closeable="yes">
   <div class="modal-body">
+    <div class="alert alert-danger" role="alert" ng-if="revertOverrideParams.problem" ng-bind="revertOverrideParams.problem"></div>
     <p>
       <span translate>Warning</span>!
     </p>
@@ -32,7 +33,7 @@
     </div>
   </div>
   <div class="modal-footer">
-    <button type="button" class="btn btn-danger pull-left btn-sm" data-dismiss="modal" ng-click="revertOverride()">
+    <button type="button" class="btn btn-danger pull-left btn-sm" ng-disabled="revertOverrideParams.saving || revertOverrideParams.uncertain" ng-click="revertOverride()">
       <span class="fas fa-check"></span>&nbsp;
       <span ng-switch="revertOverrideParams.type">
         <span ng-switch-when="deleteEnc" translate>Delete</span>

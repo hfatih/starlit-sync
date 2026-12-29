@@ -59,7 +59,18 @@ Testte `server.cfg` içinde yan yana beş ayar değişti. Bir de `bekle.lua` dü
 5. Alıcıları ve dosyaları kontrol et. Dosya silme varsa ayrıca onayla. Gönderim klasörü kimliğini yazıp **Seçilenleri canlıya gönder** düğmesine bas. Test dosyasına dokunulmaz. Yeniden karşılaştırdığında diğer dört ayar ve `bekle.lua` hâlâ bekler. Onaydan sonra seçilen dosyanın iki taraftan birinde herhangi bir satırı veya alıcı listesi değişirse yeniden inceleme gerekir.
 6. **Aktarıldı** yerel gönderim klasörünün doğrulandığını gösterir. Karşı cihazın çevrimiçi olduğunu ve eşitlemenin tamamlandığını Starlit’in cihaz panelinden kontrol et. Syncthing dosyaları ayrı ayrı iletir. Sunucuyu yeniden başlatma veya çok dosyalı değişiklikleri tek anda etkinleştirme bu işlemin parçası değildir.
 
+## Git ve Syncthing çakışmaları
+
+- `server.cfg` yanında `server.sync-conflict-….cfg` görünürse iki sürümü sakla ve içeriklerini karşılaştır. Doğru değerleri birleştirip çakışmayı çözdükten sonra yeniden karşılaştır. Çakışma kopyaları görüntülenebilir. Dosya dışlanmadıysa ve yedek sınırları içindeyse otomatik Git yedeklerine de girer. Starlit çakışma kopyasını otomatik silmez.
+- Normal bir PR’de seçilen dosyaların test ve gönderim klasörlerindeki çakışmaları kontrol edilir. Bir gönderimi geri alırken yalnız gönderim tarafındaki, Git’ten teste geri yüklerken yalnız test tarafındaki çakışma engel olur. İlgisiz dosyalar engellenmez.
+- Geri yüklemenin son yazma adımı Syncthing’in klasör işlem sırasına girer. Starlit yazmadan önce bekleyen eşitlemeleri, dışlamaları, hedefi ve içeriği yeniden kontrol eder. Yazdıktan sonra içeriği yeniden tarar. Gönderim veya kurtarmadan sonra klasör sürdürülünce etkilenen dosyaları yeniden denetim için sıraya koyar. Bu işlem uzak cihaza teslimatı doğrulamaz.
+- Starlit’in yerel API’sinde Git yazmalarıyla birlikte dışlama düzenleme, sürüm geri yükleme, yerel değişiklikleri geri alma, uzak değişikliklerin üzerine yazma ve veritabanı sıfırlama işlemleri aynı kilidi kullanır. Başka bir klasördeki işlem de geçici olarak HTTP 409 yanıtına neden olabilir. İşlem reddedilirse güncel durumu yeniden incele. Bağlantı kesilirse dosyayı kontrol etmeden yazmayı tekrarlama.
+
 ## Geri alma ve yarım kalan işlemler
+
+Starlit yazmadan önce Git’teki gönderimin onaylanan PR’ye ve önceki gönderime bağlı olduğunu, Git içeriğini ve kurtarma kaydının diske yazıldığını kontrol eder. Kontrollü bir kesintide kaydedilebildiyse tamamlanan dosya sayısı görünür. Bu sayıdan sonraki bir dosya beklenmedik biçimde değişmişse kurtarma durur. Ani kapanmada bu sayı bulunmayabilir. Bu durumda dosyalar Git’teki önceki ve önerilen içeriklerle karşılaştırılır. Başka bir programın aynı içeriği yazıp yazmadığı bu karşılaştırmadan anlaşılamaz.
+
+Yeni kurtarma kayıtları gönderim klasörünün gerçek yolunu da tutar. Starlit yeniden başlarken aynı yolun yanı sıra onun alt veya üst dizinlerini paylaşan klasörleri de duraklatır. Böyle bir paylaşım varsa eşitlemeyi başlatmadan önce örtüşmeyi gider. Kurtarma tamamlandığında diğer paylaşımlar kendiliğinden açılmaz. Başka bir Syncthing kurulumu ya da harici bir düzenleyici bu kilide dahil değildir.
 
 **Onaydan önce** Starlit kayıtlı Git içeriğini, dosyaları, dışlamaları, gönderim dalını ve alıcı listesini denetler. Normal PR için test dosyasının tamamı kontrol edilir. Geri alma PR’sinde kaynak yayımlanan sürümdür. Onaydan sonra yayımlarken kontroller tekrarlanır. Başka bir sekmede yorum, onay değişikliği veya kapatma yapıldıysa güncel kaydı yeniden incele. Starlit eski bir kararı kendiliğinden tekrarlamaz.
 

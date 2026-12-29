@@ -46,6 +46,14 @@ Install Git on the review machine and ensure `git --version` works on the PATH u
 - Start the release folder with a verified copy of the current live files. Use a separate **Send Only** share on the review machine and **Receive Only** on the intended live device. Test in a disposable directory before using a production path. Keep an independent backup. Avoid overriding the remote state with an empty directory.
 - Keep the two folder roots and Starlit's data directory separate. Protect access to the Starlit GUI and API. Direct writes to the release folder still sync normally and bypass the review workflow.
 
+## Sync conflicts and interrupted releases
+
+- If a file such as `server.cfg` has a sibling named `server.sync-conflict-….cfg`, preserve both versions and reconcile them before retrying. Conflict copies remain viewable and eligible for automatic backup under the usual exclusions and size limits. Starlit does not delete them. Normal reviews check both folders, reverts check the release folder, and restores check the test folder. Unrelated files do not block the operation.
+- The final Git restore write and rehash run on Syncthing's folder worker, serialized with pulls and scans. The worker rechecks readiness before writing. Resuming after a release or recovery queues the affected paths for rehashing. Check delivery separately on receiving devices.
+- Git writes, ignore edits, native version restores, override, revert and database reset share a local API lock. A concurrent operation, even in another folder, may receive HTTP 409. Refresh before retrying. If a connection failed after submission, check the actual files before repeating any write.
+- Before writing, Starlit verifies the release parents, stored contents and recovery journal flush. A controlled interruption can record how many files were written. Changes outside this range stop recovery. Abrupt termination can leave this count unknown. Recovery then relies on the before and after contents and cannot distinguish an outside writer that produced the same bytes.
+- New journals record the resolved release path. At startup, Starlit also pauses shares of a parent or child directory of that path. Resolve the overlap before recovering. Review any other paused shares separately afterward. The lock only covers this Starlit instance.
+
 ## Review and publish
 
 Approval checks the stored Git contents, files, exclusions, release branch and recipients. A regular PR checks the complete test source. A revert uses the published contents. Publication repeats the checks. After a comment, approval change, close or reopen in another tab, review the refreshed entry before acting again.

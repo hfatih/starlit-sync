@@ -66,6 +66,7 @@ type service interface {
 	GetStatistics() (stats.FolderStatistics, error)
 
 	getState() (folderState, time.Time, error)
+	applyLocalChange(context.Context, string, func() error) (bool, error)
 }
 
 type Availability struct {

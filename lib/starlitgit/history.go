@@ -142,10 +142,7 @@ func (h *History) checkLayout(a *archive) error {
 		if f.FilesystemType != config.FilesystemTypeBasic {
 			continue
 		}
-		path := f.Filesystem().URI()
-		if real, e := realPath(path); e == nil {
-			path = real
-		}
+		path := sharePath(f)
 		if overlaps(path, home) || overlaps(path, marker) || id != a.cfg.ID && overlaps(path, a.path) {
 			return errors.New("Keep the test folder, backups and other shares separate")
 		}

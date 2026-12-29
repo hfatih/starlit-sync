@@ -2963,6 +2963,12 @@ angular.module('syncthing.core')
             });
         };
 
+        function syncActionError(status) {
+            return $translate.instant(status === 409
+                ? 'Another review or sync operation is running. Retry shortly.'
+                : 'The result is unknown. Check the folder before trying again.');
+        }
+
         function resetRestoreVersions() {
             $scope.restoreVersions = {
                 folder: null,
@@ -3015,23 +3021,32 @@ angular.module('syncthing.core')
                 },
 
                 restore: function () {
-                    $scope.restoreVersions.tree.clear();
-                    $scope.restoreVersions.tree = null;
-                    $scope.restoreVersions.versions = null;
+                    var view = $scope.restoreVersions;
+                    if (view.saving || !view.tree) { return; }
+                    view.saving = true;
+                    view.problem = '';
                     var selections = {};
-                    $.each($scope.restoreVersions.selections, function (key, value) {
+                    $.each(view.selections, function (key, value) {
                         if (value) {
                             selections[key] = value;
                         }
                     });
-                    $scope.restoreVersions.selections = {};
-
-                    $http.post(urlbase + '/folder/versions?folder=' + encodeURIComponent($scope.restoreVersions.folder), selections).success(function (data) {
+                    $http.post(urlbase + '/folder/versions?folder=' + encodeURIComponent(view.folder), selections).success(function (data) {
+                        if (view !== $scope.restoreVersions) { return; }
+                        view.tree.clear();
+                        view.tree = null;
+                        view.versions = null;
+                        view.selections = {};
                         if (Object.keys(data).length == 0) {
                             hideModal('#restoreVersions');
                         } else {
-                            $scope.restoreVersions.errors = data;
+                            view.errors = data;
                         }
+                    }).error(function (_, status) {
+                        view.problem = syncActionError(status);
+                        view.uncertain = status !== 409;
+                    }).finally(function () {
+                        view.saving = false;
                     });
                 },
                 show: function (folder) {
@@ -3317,9 +3332,19 @@ angular.module('syncthing.core')
         };
 
         $scope.revertOverride = function () {
-            $http.post(
-                urlbase + "/db/" + $scope.revertOverrideParams.operation +"?folder="
-                +encodeURIComponent($scope.revertOverrideParams.folderID));
+            var params = $scope.revertOverrideParams;
+            if (params.saving || params.uncertain) { return; }
+            params.saving = true;
+            params.problem = '';
+            $http.post(urlbase + "/db/" + params.operation + "?folder=" + encodeURIComponent(params.folderID))
+                .success(function () {
+                    if (params === $scope.revertOverrideParams) { hideModal('#revert-override-confirmation'); }
+                }).error(function (_, status) {
+                    params.problem = syncActionError(status);
+                    params.uncertain = status !== 409;
+                }).finally(function () {
+                    params.saving = false;
+                });
         };
 
         $scope.revertOverrideConfirmationModal = function (type, folderID) {

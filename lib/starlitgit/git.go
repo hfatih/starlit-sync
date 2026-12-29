@@ -138,6 +138,31 @@ func (g repository) snapshot(ctx context.Context, p *Review, blobs []contents, p
 
 var errSnapshot = errors.New("Git snapshot does not match the reviewed file")
 
+// A release's first parent is the pre-write snapshot, its second is the
+// approved PR. The snapshot must descend from the recorded live head.
+func (g repository) verifyRelease(ctx context.Context, next string, item *Review, head string) error {
+	if _, err := hex.DecodeString(next); err != nil || (len(next) != 40 && len(next) != 64) {
+		return errSnapshot
+	}
+	out, err := g.run(ctx, nil, "rev-list", "--no-walk=unsorted", "--parents", next, next+"^1")
+	if err != nil {
+		return err
+	}
+	release, before, ok := strings.Cut(strings.TrimSpace(string(out)), "\n")
+	ids := strings.Fields(release)
+	if !ok || len(ids) != 3 || ids[0] != next || ids[2] != item.Commit {
+		return errSnapshot
+	}
+	want := ids[1]
+	if head != "" {
+		want += " " + head
+	}
+	if before != want {
+		return errSnapshot
+	}
+	return nil
+}
+
 // Read both versions in one Git process. Paths are single-line and blobs are
 // length-prefixed, so newlines and NULs inside file contents are unambiguous.
 func (g repository) reviewBlobs(ctx context.Context, commit string, files []Change, keep bool) ([]contents, error) {

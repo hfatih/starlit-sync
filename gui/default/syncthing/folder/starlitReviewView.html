@@ -25,6 +25,7 @@
           <p translate>An interrupted release needs recovery. Keep the release folder paused. Type its ID to restore the previous files.</p>
           <details ng-if="git.pendingItem">
             <summary>#{{git.pendingItem.id}} · {{git.pendingItem.title}} · {{git.pendingItem.files.length}} <span translate>Files</span></summary>
+            <p ng-if="git.board.pending.completed != null"><span translate>Files written before interruption</span> · {{git.board.pending.completed}} / {{git.pendingItem.files.length}}</p>
             <div ng-repeat="file in git.pendingItem.files track by file.path"><code ng-bind="file.path"></code></div>
           </details>
           <code>{{git.live}}</code>
@@ -134,9 +135,9 @@
           <div ng-if="git.item.files || (git.tab === 'compare' && git.changes.length)">
             <div class="review-list">
               <div class="review-file" ng-repeat="file in (git.item ? git.item.files : git.page) track by file.path" ng-class="{picked: git.preview.path === file.path}">
-                <input ng-if="!git.item && !git.lines[file.path]" type="checkbox" ng-model="git.picks[file.path]" ng-change="git.whole(file, git.picks[file.path])" aria-label="{{('Whole file' | translate) + ' · ' + file.path}}">
+                <input ng-if="!git.item && !git.lines[file.path]" type="checkbox" ng-disabled="git.isConflictCopy(file)" ng-model="git.picks[file.path]" ng-change="git.whole(file, git.picks[file.path])" aria-label="{{('Whole file' | translate) + ' · ' + file.path}}">
                 <button ng-if="!git.item && git.lines[file.path]" class="review-partial" ng-click="git.whole(file, false)" title="{{'Clear line selection' | translate}}" aria-label="{{'Clear line selection' | translate}}">−</button>
-                <span ng-class="{added: !file.before, removed: !file.after}" class="review-kind">{{git.kind(file) | translate}}</span>
+                <span ng-class="{added: !file.before, removed: !file.after || git.isConflictCopy(file)}" class="review-kind">{{(git.isConflictCopy(file) ? 'Conflict copy' : git.kind(file)) | translate}}</span>
                 <button class="review-path" ng-click="git.inspect(file)"><span ng-if="git.configFile(file)" class="fas fa-sliders" aria-hidden="true"></span> {{file.path}}</button>
                 <span class="review-count" ng-if="file.lines || (!git.item && git.lines[file.path])">{{file.lines ? file.lines.length : git.lines[file.path].size}} <span translate>selected lines</span></span>
                 <small>{{file.oldSize | number:0}} → {{file.size | number:0}} B</small>
@@ -149,6 +150,7 @@
                 <strong>{{git.preview.path}}</strong>
                 <button class="btn btn-default btn-sm" ng-click="git.preview = null" translate>Close diff</button>
               </div>
+              <p ng-if="git.conflictCopy" class="alert alert-warning" translate>Compare this conflict copy with the original file. Preserve both versions before resolving the conflict.</p>
               <div class="line-picker" ng-if="git.edits.length && !git.item">
                 <div class="line-actions">
                   <strong ng-if="!git.picks[git.preview.path]">{{git.lines[git.preview.path].size || 0}} / {{git.edits.length}} <span translate>selected lines</span></strong>
@@ -191,7 +193,7 @@
               <details ng-attr-open="{{git.diff ? undefined : ''}}"><summary>SHA-256 · <span translate>Whole file</span></summary>
                 <code>− {{git.preview.before || '∅'}}</code><br><code>+ {{git.preview.after || '∅'}}</code>
               </details>
-              <div ng-if="git.tab === 'history' && git.preview.before !== git.preview.after" class="review-confirm">
+              <div ng-if="git.tab === 'history' && !git.conflictCopy && git.preview.before !== git.preview.after" class="review-confirm">
                 <label><input class="restore-whole" type="checkbox" ng-model="git.picks[git.preview.path]" ng-change="git.whole(git.preview, git.picks[git.preview.path])"> <span translate>Restore the whole file</span></label>
                 <p translate>The current version will be saved first. Changes in a two-way test folder sync to its devices. Enter the test folder ID to confirm.</p>
                 <div class="review-line">

@@ -21,7 +21,13 @@ type releaseHolds struct {
 	pairs map[string]heldPair
 }
 
-type heldPair struct{ test, live string }
+type heldPair struct{ test, live, target string }
+
+// A second share of a parent or child directory would otherwise transmit
+// partial contents even while the original send-only ID remains paused.
+func (p heldPair) protects(f config.FolderConfiguration) bool {
+	return f.ID == p.live || (p.target != "" && f.FilesystemType == config.FilesystemTypeBasic && overlaps(sharePath(f), p.target))
+}
 
 func (r *releaseHolds) held(key string) bool {
 	r.mu.RLock()
@@ -50,11 +56,15 @@ func (r *releaseHolds) VerifyConfiguration(from, to config.Configuration) error 
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for _, pair := range r.pairs {
+		for _, next := range to.Folders {
+			if !next.Paused && pair.protects(next) {
+				return errors.New("Recover the interrupted release first")
+			}
+		}
 		for _, id := range []string{pair.test, pair.live} {
 			old, _, existed := from.Folder(id)
 			next, _, ok := to.Folder(id)
-			if (id == pair.live && ok && !next.Paused) ||
-				(existed && (!ok || old.Path != next.Path || old.Type != next.Type || old.FilesystemType != next.FilesystemType || old.MarkerName != next.MarkerName)) {
+			if existed && (!ok || old.Path != next.Path || old.Type != next.Type || old.FilesystemType != next.FilesystemType || old.MarkerName != next.MarkerName) {
 				return errors.New("Recover the interrupted release first")
 			}
 		}
@@ -82,7 +92,7 @@ func legacyPair(key string, folders map[string]config.FolderConfiguration) heldP
 		}
 		for test, source := range paths {
 			if reviewKey(test, source, live, target) == key {
-				return heldPair{test, live}
+				return heldPair{test, live, target}
 			}
 		}
 	}
@@ -115,7 +125,8 @@ func (h *History) ProtectReleases() error {
 			continue
 		}
 		var board struct {
-			Pending *Journal `json:"pending"`
+			Pending *Journal   `json:"pending"`
+			Items   []struct{} `json:"items"`
 		}
 		var raw []byte
 		if err == nil && info.Mode().IsRegular() {
@@ -124,12 +135,12 @@ func (h *History) ProtectReleases() error {
 		// An unreadable board could contain an active journal. If its key
 		// identifies a configured pair, keep that destination paused.
 		var pair heldPair
-		if err != nil || json.Unmarshal(raw, &board) != nil {
+		if err != nil || json.Unmarshal(raw, &board) != nil || board.Items == nil {
 			slog.Warn("Unreadable local review board. Check paused releases.", "board", key)
 		} else if board.Pending == nil {
 			continue
 		} else {
-			pair = heldPair{board.Pending.Test, board.Pending.Live}
+			pair = heldPair{board.Pending.Test, board.Pending.Live, board.Pending.Target}
 		}
 		if pair.live == "" {
 			pair = legacyPair(key, h.cfg.Folders())
@@ -138,8 +149,19 @@ func (h *History) ProtectReleases() error {
 			slog.Warn("Cannot identify interrupted release. Keep the folder paused.", "board", key)
 			continue
 		}
+		if !filepath.IsAbs(pair.target) {
+			pair.target = ""
+			if live, ok := h.cfg.Folder(pair.live); ok {
+				pair.target = sharePath(live)
+			}
+		}
 		h.holds.set(key, pair)
 		targets[pair.live] = true
+		for id, f := range h.cfg.Folders() {
+			if pair.protects(f) {
+				targets[id] = true
+			}
+		}
 	}
 	h.cfg.Subscribe(&h.holds)
 	if len(targets) == 0 {

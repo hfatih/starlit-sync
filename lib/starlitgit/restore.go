@@ -48,6 +48,14 @@ type HistoryReply struct {
 }
 
 func (h *History) Run(ctx context.Context, q HistoryRequest) (HistoryReply, error) {
+	return h.RunWithSync(ctx, q, nil)
+}
+
+// RestoreWriter runs just the final write and verification on the sync
+// worker. The boolean distinguishes a later scan error from a refused write.
+type RestoreWriter func(func() error) (bool, error)
+
+func (h *History) RunWithSync(ctx context.Context, q HistoryRequest, writer RestoreWriter) (HistoryReply, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var res HistoryReply
@@ -148,7 +156,7 @@ func (h *History) Run(ctx context.Context, q HistoryRequest) (HistoryReply, erro
 		if !f.allowed(q.Path) {
 			return res, errors.New("Invalid or excluded selection")
 		}
-		return h.restore(ctx, a, f, q)
+		return h.restore(ctx, a, f, q, writer)
 	default:
 		return res, errors.New("Invalid backup request")
 	}
@@ -218,7 +226,7 @@ func (a *archive) list(ctx context.Context, q HistoryRequest, res *HistoryReply)
 	return nil
 }
 
-func (h *History) restore(ctx context.Context, a *archive, f folder, q HistoryRequest) (HistoryReply, error) {
+func (h *History) restore(ctx context.Context, a *archive, f folder, q HistoryRequest, writer RestoreWriter) (HistoryReply, error) {
 	var res HistoryReply
 	copyRequired := filepath.VolumeName(a.path) != "" && overlaps(a.path, "C:\\FivemRP")
 	keep := q.Action == "preview" || !q.Whole || copyRequired
@@ -290,38 +298,66 @@ func (h *History) restore(ctx context.Context, a *archive, f folder, q HistoryRe
 			return res, err
 		}
 	}
-	// The pre-restore snapshot can take time. Re-open to recheck the folder
-	// target and current ignore rules even when restoring a missing file.
-	target, err := openFolder(current, a.path)
-	if err != nil {
-		return res, err
-	}
-	defer target.root.Close()
+	// Do not retain a stale folder handle or ignore matcher while the
+	// worker is finishing a concurrent pull.
 	initialRoot, err := f.root.Stat(".")
 	if err != nil {
 		return res, err
 	}
-	if currentRoot, err := target.root.Stat("."); err != nil || !os.SameFile(initialRoot, currentRoot) {
-		return res, errors.New("Folder path changed")
+	verified := false
+	write := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		target, err := openFolder(current, a.path)
+		if err != nil {
+			return err
+		}
+		defer target.root.Close()
+		if currentRoot, err := target.root.Stat("."); err != nil || !os.SameFile(initialRoot, currentRoot) {
+			return errors.New("Folder path changed")
+		}
+		if err := target.checkConflicts(ctx, []Change{*res.File}); err != nil {
+			return err
+		}
+		if err := target.replace(q.Path, before, after, data.after, mode); err != nil {
+			return err
+		}
+		_, digest, _, readErr := target.read(q.Path, maxBatch, false)
+		verified = readErr == nil && digest == after
+		return nil
 	}
-	if !target.allowed(q.Path) {
-		return res, errors.New("Invalid or excluded selection")
-	}
-	if err = ctx.Err(); err != nil {
+	if writer != nil {
+		written, e := writer(write)
+		if !written {
+			if e == nil {
+				e = stale(q.Path)
+			}
+			return res, e
+		}
+		if e != nil {
+			res.Problem = "Test file restored. Rescan the test folder to update sync."
+		}
+	} else if err := write(); err != nil {
 		return res, err
 	}
-	if err = target.replace(q.Path, before, after, data.after, mode); err != nil {
-		return res, err
-	}
-	if _, digest, _, e := target.read(q.Path, maxBatch, false); e != nil || digest != after {
-		return res, stale(q.Path)
+	if !verified {
+		res.Problem = "The file was written but could not be verified. Check the test file and rescan before continuing."
+		if enabled, _ := a.enabled(); enabled {
+			h.recordFailure(a, stale(q.Path))
+		}
+		return res, nil
 	}
 	// The write has committed. A disconnected browser must not cancel the
 	// checkpoint, and a concurrent editor's version must not pass as ours.
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
 	defer cancel()
 	if err = h.captureRestore(finish, a, q.Path, "Restored version", after, res.File.Size); err != nil {
-		res.Problem = "Test file restored. Saving the new backup failed."
+		if res.Problem != "" {
+			res.Problem = "Test file restored. Backup and sync scan failed."
+		} else {
+			res.Problem = "Test file restored. Saving the new backup failed."
+		}
 	}
 	return res, nil
 }

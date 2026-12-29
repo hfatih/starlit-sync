@@ -816,16 +816,16 @@ func (s *service) getDBStatus(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *service) postDBOverride(_ http.ResponseWriter, r *http.Request) {
+func (s *service) postDBOverride(w http.ResponseWriter, r *http.Request) {
 	qs := r.URL.Query()
 	folder := qs.Get("folder")
-	go s.model.Override(folder)
+	s.runFolderAction(w, func() { s.model.Override(folder) })
 }
 
-func (s *service) postDBRevert(_ http.ResponseWriter, r *http.Request) {
+func (s *service) postDBRevert(w http.ResponseWriter, r *http.Request) {
 	qs := r.URL.Query()
 	folder := qs.Get("folder")
-	go s.model.Revert(folder)
+	s.runFolderAction(w, func() { s.model.Revert(folder) })
 }
 
 func getPagingParams(qs url.Values) (int, int) {
@@ -1000,6 +1000,10 @@ func (s *service) postSystemRestart(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *service) postSystemReset(w http.ResponseWriter, r *http.Request) {
+	if !s.lockLocalChanges(w) {
+		return
+	}
+	defer s.starlitWrites.Unlock()
 	qs := r.URL.Query()
 	folder := qs.Get("folder")
 
@@ -1366,8 +1370,7 @@ func (s *service) postDBIgnores(w http.ResponseWriter, r *http.Request) {
 	}
 	// Serialize the read/check/write with other editors and local Git writes.
 	// Other Syncthing clients may omit If-Match as before.
-	if !s.starlitWrites.TryLock() {
-		http.Error(w, "Another review operation is running. Retry shortly.", http.StatusConflict)
+	if !s.lockLocalChanges(w) {
 		return
 	}
 	defer s.starlitWrites.Unlock()
@@ -1666,6 +1669,10 @@ func (s *service) postFolderVersionsRestore(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if !s.lockLocalChanges(w) {
+		return
+	}
+	defer s.starlitWrites.Unlock()
 	ferr, err := s.model.RestoreFolderVersions(qs.Get("folder"), versions)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

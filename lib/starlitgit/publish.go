@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -35,6 +36,10 @@ func (p *project) guarded(fn func() error) error {
 	source, _, exists := cfg.Folder(p.from.ID)
 	if !ok || !exists || !f.Paused || !sameFolder(source, p.from) || !sameFolder(f, p.to) || source.Paused != p.from.Paused {
 		return errors.New("Release folder configuration changed")
+	}
+	// A new share may have been added while reading Git, before subscribing.
+	if err := checkReleaseLayout(p.cfg.Folders(), filepath.Dir(filepath.Dir(p.file)), p.to.ID, p.target); err != nil {
+		return err
 	}
 	return fn()
 }
@@ -108,7 +113,7 @@ func (p *project) check(ctx context.Context, item *Review, v pair, modes []os.Fi
 			}
 		}
 	}
-	return nil
+	return v.checkConflicts(ctx, item)
 }
 
 func (p *project) releaseHead(ctx context.Context) (string, error) {
@@ -176,6 +181,14 @@ func (p *project) publish(ctx context.Context, item *Review, ready func(string) 
 	if err != nil {
 		return "", err
 	}
+	// Recovery after a restart reads this ref. Check it while the original
+	// files are still present and before stopping the sync runner.
+	if err := p.repo.verifyRelease(ctx, next, item, p.Head); err != nil {
+		return "", err
+	}
+	if _, err := p.repo.reviewBlobs(ctx, next, item.Files, false); err != nil {
+		return "", err
+	}
 	if err = ctx.Err(); err != nil {
 		return "", err
 	}
@@ -199,10 +212,28 @@ func (p *project) publish(ctx context.Context, item *Review, ready func(string) 
 		}
 		return "", err
 	}
-	if err = p.pause(false); err != nil {
-		return "Files saved. Check the release folder and resume sync manually.", nil
+	return p.resume(item, false), nil
+}
+
+// Both paths have already committed their local state. Never present a
+// resume or scheduling problem as a reason to replay the write.
+func (p *project) resume(item *Review, recovered bool) string {
+	if err := p.pause(false); err != nil {
+		if recovered {
+			return "Previous files restored. Check the release folder and resume sync manually."
+		}
+		return "Files saved. Check the release folder and resume sync manually."
 	}
-	return "", nil
+	if p.rehash != nil {
+		paths := make([]string, len(item.Files))
+		for i, c := range item.Files {
+			paths[i] = c.Path
+		}
+		if err := p.rehash(p.to.ID, paths); err != nil {
+			return "Local changes saved. Check the release folder and rescan before continuing."
+		}
+	}
+	return ""
 }
 
 func (p *project) apply(ctx context.Context, item *Review, data []contents, next string) error {
@@ -218,18 +249,32 @@ func (p *project) apply(ctx context.Context, item *Review, data []contents, next
 	if err = p.verifyHead(ctx); err != nil {
 		return err
 	}
-	p.Pending = &Journal{Test: p.from.ID, Live: p.to.ID, ID: item.ID, Modes: modes, Next: next}
+	p.Pending = &Journal{Test: p.from.ID, Live: p.to.ID, Target: p.target, ID: item.ID, Modes: modes, Next: next}
 	if err = p.save(); err != nil {
 		p.Pending = nil
 		return err
 	}
+	completed := 0
+	p.Pending.Completed = &completed
+	if err = p.syncJournal(); err != nil {
+		return errors.New("Could not flush the recovery journal. No release files were written.")
+	}
 	for i, c := range item.Files {
 		if err = ctx.Err(); err != nil {
-			return err
+			break
 		}
 		if err = v.live.replace(c.Path, c.Before, c.After, data[i].after, modes[i]); err != nil {
-			return err
+			break
 		}
+		completed++
+	}
+	if err != nil {
+		// Save the known write boundary once on failure, not once per file.
+		// Automatic recovery also has the in-memory boundary on a disk error.
+		if saveErr := p.save(); saveErr != nil {
+			return fmt.Errorf("Could not save recovery progress: %w", saveErr)
+		}
+		return err
 	}
 	if err = p.verifyBatch(ctx, item, true); err != nil {
 		return err
@@ -292,22 +337,24 @@ func (p *project) verifyBatch(ctx context.Context, item *Review, publishing bool
 			return stale(c.Path)
 		}
 	}
+	if publishing {
+		return v.checkConflicts(ctx, item)
+	}
 	return nil
 }
 
 // Restore only known before/after states. Never overwrite a third-party edit.
 func (p *project) recover(ctx context.Context, data []contents) (string, error) {
+	item := p.get(p.Pending.ID)
 	if err := p.guarded(func() error { return p.restore(ctx, data) }); err != nil {
 		return "", err
 	}
-	if err := p.pause(false); err != nil {
-		return "Previous files restored. Check the release folder and resume sync manually.", nil
-	}
-	return "", nil
+	return p.resume(item, true), nil
 }
 
 func (p *project) restore(ctx context.Context, data []contents) error {
-	if (p.Pending.Test != "" && p.Pending.Test != p.from.ID) || (p.Pending.Live != "" && p.Pending.Live != p.to.ID) {
+	if (p.Pending.Test != "" && p.Pending.Test != p.from.ID) || (p.Pending.Live != "" && p.Pending.Live != p.to.ID) ||
+		(p.Pending.Target != "" && p.Pending.Target != p.target) {
 		return errors.New("Release folder configuration changed")
 	}
 	item := p.get(p.Pending.ID)
@@ -316,6 +363,13 @@ func (p *project) restore(ctx context.Context, data []contents) error {
 	}
 	if !slices.Equal(item.Recipients, recipients(p.to)) {
 		return errors.New("Restore the original release devices before recovery")
+	}
+	completed := len(item.Files)
+	if p.Pending.Completed != nil {
+		completed = *p.Pending.Completed
+		if completed < 0 || completed > len(item.Files) {
+			return errors.New("Incomplete recovery journal")
+		}
 	}
 	// A crash may have advanced the branch before the board was saved.
 	head, err := p.releaseHead(ctx)
@@ -333,6 +387,12 @@ func (p *project) restore(ctx context.Context, data []contents) error {
 	// In-process recovery already owns the verified before/after bytes.
 	// After a restart, read the exact interrupted release from its journal.
 	if data == nil {
+		// Older journals with no recorded target predate this validation.
+		if p.Pending.Target != "" {
+			if err = p.repo.verifyRelease(ctx, p.Pending.Next, item, p.Head); err != nil {
+				return err
+			}
+		}
 		data, err = p.repo.reviewBlobs(ctx, p.Pending.Next, item.Files, true)
 		if err != nil {
 			return err
@@ -352,7 +412,9 @@ func (p *project) restore(ctx context.Context, data []contents) error {
 		if e != nil {
 			return e
 		}
-		if actual == c.After {
+		// A concurrently created file may have the exact proposed bytes.
+		// Do not remove or overwrite it if this release never wrote it.
+		if i < completed && actual == c.After {
 			revert = append(revert, i)
 		} else if actual != c.Before {
 			return stale(c.Path)

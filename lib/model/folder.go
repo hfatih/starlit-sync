@@ -93,8 +93,9 @@ type folder struct {
 }
 
 type syncRequest struct {
-	fn  func(context.Context) error
-	err chan error
+	fn     func(context.Context) error
+	err    chan error
+	change func() error
 }
 
 type puller interface {
@@ -236,6 +237,18 @@ func (f *folder) Serve(ctx context.Context) error {
 
 		case req := <-f.doInSyncChan:
 			f.sl.DebugContext(ctx, "Running something due to request")
+			if req.change != nil {
+				// A refused local edit is not a sync failure. Preserve the
+				// folder state and do not scan a path we did not write.
+				if ctx.Err() != nil {
+					req.err <- ctx.Err()
+					continue
+				}
+				if changeErr := req.change(); changeErr != nil {
+					req.err <- changeErr
+					continue
+				}
+			}
 			err = req.fn(ctx)
 			req.err <- err
 
@@ -1411,6 +1424,10 @@ func (f *folder) handleForcedRescans(ctx context.Context) error {
 	}
 	f.forcedRescanPaths = make(map[string]struct{})
 	f.forcedRescanPathsMut.Unlock()
+	return f.forceRescan(ctx, paths)
+}
+
+func (f *folder) forceRescan(ctx context.Context, paths []string) error {
 	if len(paths) == 0 {
 		return nil
 	}
@@ -1428,7 +1445,7 @@ func (f *folder) handleForcedRescans(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if !ok {
+		if !ok || fi.IsDeleted() || fi.IsDirectory() || fi.IsSymlink() {
 			continue
 		}
 		fi.SetMustRescan()

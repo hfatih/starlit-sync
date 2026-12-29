@@ -62,11 +62,14 @@ func (p *Review) record(action, note string) {
 }
 
 type Journal struct {
-	Test  string        `json:"test,omitempty"`
-	Live  string        `json:"live,omitempty"`
-	Next  string        `json:"next"`
-	ID    int           `json:"id"`
-	Modes []os.FileMode `json:"modes"`
+	Test   string        `json:"test,omitempty"`
+	Live   string        `json:"live,omitempty"`
+	Target string        `json:"target,omitempty"`
+	Next   string        `json:"next"`
+	ID     int           `json:"id"`
+	Modes  []os.FileMode `json:"modes"`
+	// Set after a controlled interruption, absent for a process crash.
+	Completed *int `json:"completed,omitempty"`
 }
 
 type Board struct {
@@ -90,6 +93,7 @@ type Service struct {
 	Data    string
 	Config  config.Wrapper
 	Ready   func(string) error
+	Rehash  func(string, []string) error
 }
 
 func recipients(f config.FolderConfiguration) []string {
@@ -103,6 +107,7 @@ func recipients(f config.FolderConfiguration) []string {
 
 type project struct {
 	holds          *releaseHolds
+	rehash         func(string, []string) error
 	repo           repository
 	file           string
 	cfg            config.Wrapper
@@ -124,6 +129,27 @@ func overlaps(a, b string) bool {
 	a = fs.UnicodeLowercaseNormalized(strings.TrimSuffix(filepath.Clean(a), sep) + sep)
 	b = fs.UnicodeLowercaseNormalized(strings.TrimSuffix(filepath.Clean(b), sep) + sep)
 	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+}
+
+func sharePath(f config.FolderConfiguration) string {
+	root := f.Filesystem().URI()
+	if resolved, err := realPath(root); err == nil {
+		return resolved
+	}
+	return root
+}
+
+func checkReleaseLayout(folders map[string]config.FolderConfiguration, home, live, target string) error {
+	for id, f := range folders {
+		if f.FilesystemType != config.FilesystemTypeBasic {
+			continue
+		}
+		root := sharePath(f)
+		if overlaps(root, home) || (id != live && overlaps(root, target)) {
+			return errors.New("Release and Git storage must be separate from all other sync folders")
+		}
+	}
+	return nil
 }
 
 func (s *Service) project(q Request) (*project, error) {
@@ -153,17 +179,8 @@ func (s *Service) project(q Request) (*project, error) {
 	if info, e := os.Lstat(home); e == nil && !info.IsDir() {
 		return nil, errors.New("Invalid Git storage directory")
 	}
-	for id, f := range folders {
-		if f.FilesystemType != config.FilesystemTypeBasic {
-			continue
-		}
-		root := f.Filesystem().URI()
-		if resolved, e := realPath(root); e == nil {
-			root = resolved
-		}
-		if overlaps(root, home) || (id != q.Live && overlaps(root, b)) {
-			return nil, errors.New("Release and Git storage must be separate from all other sync folders")
-		}
+	if err := checkReleaseLayout(folders, home, q.Live, b); err != nil {
+		return nil, err
 	}
 	binary, err := exec.LookPath("git")
 	if err != nil {
@@ -171,6 +188,7 @@ func (s *Service) project(q Request) (*project, error) {
 	}
 	dir := filepath.Join(home, key)
 	p := &project{repo: repository{filepath.Join(dir, "archive.git"), binary}, file: filepath.Join(dir, "reviews.json"), cfg: s.Config, from: from, to: to, source: a, target: b, Board: &Board{Items: []*Review{}}}
+	p.rehash = s.Rehash
 	if s.History != nil {
 		p.holds = &s.History.holds
 	}
@@ -228,7 +246,7 @@ func (p *project) save() error {
 	if p.holds != nil {
 		var pair heldPair
 		if p.Pending != nil {
-			pair = heldPair{p.from.ID, p.to.ID}
+			pair = heldPair{p.from.ID, p.to.ID, p.target}
 		}
 		p.holds.set(filepath.Base(filepath.Dir(p.file)), pair)
 	}
@@ -240,6 +258,20 @@ func (p *project) get(id int) *Review {
 		return nil
 	}
 	return p.Items[id-1]
+}
+
+// The general atomic writer syncs on a best-effort basis. Journal durability
+// is a prerequisite for touching the release files, so surface flush errors.
+func (p *project) syncJournal() error {
+	f, err := os.OpenFile(p.file, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	err = f.Sync()
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return err
 }
 
 func (p *project) open() (pair, error) {
@@ -469,6 +501,9 @@ func (p *project) create(ctx context.Context, q Request, original *Review) error
 			}
 		}
 		if err != nil {
+			return err
+		}
+		if err := v.checkConflicts(ctx, item); err != nil {
 			return err
 		}
 		reuse := 0

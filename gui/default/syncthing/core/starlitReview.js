@@ -23,6 +23,7 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
             .map(function (id) { return ($scope.devices[id] || {}).name || id.slice(0, 7); }).join(', ');
     };
     vm.isDelete = function (f) { return !f.after; };
+    vm.isConflictCopy = function (f) { return /\.sync-conflict-[^/]*$/i.test(f.path); };
     // Filter only when the input or the backing list changes. Angular only
     // watches the visible page, even for archives with 100,000 entries.
     var chosen, filtered;
@@ -227,7 +228,8 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
     function displayPreview(f, data) {
         vm.preview = f;
         vm.diff = data.diff || '';
-        vm.edits = data.edits || [];
+        vm.conflictCopy = !vm.item && vm.isConflictCopy(f);
+        vm.edits = vm.conflictCopy ? [] : data.edits || [];
         vm.lineLimit = 100;
         vm.context = false;
         syncChecks(f);

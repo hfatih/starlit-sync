@@ -29,6 +29,11 @@ func (s *service) starlitReady(id string) error {
 	return nil
 }
 
+type localGitSync interface {
+	ApplyLocalChange(context.Context, string, string, func() error) (bool, error)
+	RehashLocalChanges(string, []string) error
+}
+
 func (s *service) starlitHistory(ctx context.Context, q starlitgit.HistoryRequest) (starlitgit.HistoryReply, error) {
 	if q.Action != "restore" {
 		return s.history.Run(ctx, q)
@@ -36,29 +41,50 @@ func (s *service) starlitHistory(ctx context.Context, q starlitgit.HistoryReques
 	if err := s.starlitReady(q.Test); err != nil {
 		return starlitgit.HistoryReply{}, err
 	}
-	res, err := s.history.Run(ctx, q)
-	if err != nil {
-		return res, err
+	syncer, ok := s.model.(localGitSync)
+	if !ok {
+		return starlitgit.HistoryReply{}, errors.New("Sync worker is unavailable")
 	}
-	// Watchers and periodic rescans may both be disabled. The restore has
-	// already committed locally, so a scan error must not prompt a second write.
-	if err := s.model.ScanFolderSubdirs(q.Test, []string{q.Path}); err != nil {
-		if res.Problem != "" {
-			res.Problem = "Test file restored. Backup and sync scan failed."
-		} else {
-			res.Problem = "Test file restored. Rescan the test folder to update sync."
-		}
-	}
-	return res, nil
+	return s.history.RunWithSync(ctx, q, func(write func() error) (bool, error) {
+		return syncer.ApplyLocalChange(ctx, q.Test, q.Path, func() error {
+			if err := s.starlitReady(q.Test); err != nil {
+				return err
+			}
+			return write()
+		})
+	})
 }
 
 func (s *service) starlitReviewHandler() http.HandlerFunc {
 	reviews := starlitgit.Service{Data: locations.GetBaseDir(locations.DataBaseDir), Config: s.cfg, History: s.history, Ready: s.starlitReady}
+	if syncer, ok := s.model.(localGitSync); ok {
+		reviews.Rehash = syncer.RehashLocalChanges
+	}
 	return localGitHandler(s, reviews.Run, func(q starlitgit.Request) bool {
 		// Serialize board writes across GUI handler restarts, folder restores
 		// and edits to ignore rules, including approval and revert creation.
 		return q.Action != "list" && q.Action != "compare" && q.Action != "preview"
 	})
+}
+
+func (s *service) lockLocalChanges(w http.ResponseWriter) bool {
+	if s.starlitWrites.TryLock() {
+		return true
+	}
+	http.Error(w, "Another review or sync operation is running. Retry shortly.", http.StatusConflict)
+	return false
+}
+
+// Acquire before acknowledging the asynchronous action, and hold until the
+// worker is done. A queued override or revert must not race a later Git write.
+func (s *service) runFolderAction(w http.ResponseWriter, fn func()) {
+	if !s.lockLocalChanges(w) {
+		return
+	}
+	go func() {
+		defer s.starlitWrites.Unlock()
+		fn()
+	}()
 }
 
 func localGitHandler[Q, R any](s *service, run func(context.Context, Q) (R, error), writes func(Q) bool) http.HandlerFunc {
@@ -77,8 +103,7 @@ func localGitHandler[Q, R any](s *service, run func(context.Context, Q) (R, erro
 		}
 		// A restore must not change the test source during a release or recovery.
 		if writes(q) {
-			if !s.starlitWrites.TryLock() {
-				http.Error(w, "Another review operation is running. Retry shortly.", http.StatusConflict)
+			if !s.lockLocalChanges(w) {
 				return
 			}
 			defer s.starlitWrites.Unlock()
