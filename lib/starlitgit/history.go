@@ -23,6 +23,7 @@ const enabledMarker = "enabled\n"
 
 // History runs with the sync engine, independently of browser and review sessions.
 type History struct {
+	Receiver   *Receiver
 	cfg        config.Wrapper
 	events     events.Logger
 	data, root string

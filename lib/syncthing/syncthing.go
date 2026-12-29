@@ -261,6 +261,10 @@ func (a *App) startup() error {
 	a.Internals = newInternals(m)
 
 	a.mainService.Add(m)
+	if syncer, ok := m.(starlitgit.ReleaseSync); ok {
+		history.Receiver = starlitgit.NewReceiver(history, a.myID, syncer)
+		a.mainService.Add(history.Receiver)
+	}
 
 	// The TLS configuration is used for both the listening socket and outgoing
 	// connections.

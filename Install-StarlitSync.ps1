@@ -7,7 +7,7 @@ $targetRoot = [IO.Path]::GetFullPath($installRoot).TrimEnd('\')
 if (-not (Test-Path -LiteralPath (Join-Path $sourceRoot 'starlit-sync.exe'))) { throw 'Extract the complete Starlit Sync package first.' }
 New-Item -ItemType Directory -Path $targetRoot -Force | Out-Null
 if (-not $sourceRoot.Equals($targetRoot, [StringComparison]::OrdinalIgnoreCase)) {
-    foreach ($name in @('starlit-sync.exe', 'Start-StarlitSync.ps1', 'Install-StarlitSync.ps1', 'Install-StarlitSync.cmd', 'README.md', 'README.tr.md', 'README.upstream.md', 'LICENSE', 'AUTHORS')) {
+    foreach ($name in @('starlit-sync.exe', 'Start-StarlitSync.ps1', 'Start-StarlitRelease.ps1', 'Install-StarlitSync.ps1', 'Install-StarlitSync.cmd', 'README.md', 'README.tr.md', 'README.upstream.md', 'LICENSE', 'AUTHORS')) {
         $source = Join-Path $sourceRoot $name
         if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination (Join-Path $targetRoot $name) -Force }
     }

@@ -18,6 +18,33 @@
         </div>
         <p class="help-block" ng-if="!git.ready() && git.tab !== 'history'" translate>Use a separate send-only folder shared with the live server. Keep the test folder off that server. Git history stays on this device.</p>
         <p class="help-block" ng-if="!git.test" translate>For automatic Git backups, select just the test folder.</p>
+        <details ng-if="!git.test && !git.live" class="backup-panel">
+          <summary translate>Receive complete releases</summary>
+          <p translate>Use a dedicated receive-only inbox with one trusted sender and deletions enabled.</p>
+          <p translate>Start the server with Start-StarlitRelease.ps1. Never run it from the inbox.</p>
+          <div class="review-line">
+            <select class="form-control" aria-label="{{'Release inbox' | translate}}" ng-model="git.inbox" ng-change="git.receiverAction('status')" ng-options="f.id as (f.label || f.id) for f in folderList() | filter:git.inboxes">
+              <option value="" translate>Select folder</option>
+            </select>
+            <button class="btn btn-default" ng-disabled="!git.inbox" ng-click="git.receiverAction('status')" translate>Refresh</button>
+          </div>
+          <div ng-if="git.receiver" style="overflow-wrap:anywhere">
+            <strong>{{git.phases[git.receiver.phase] | translate}}</strong>
+            <p><span translate>Trusted sender</span> · <code ng-bind="git.receiver.sender"></code></p>
+            <p ng-if="git.receiver.root">ReleaseRoot · <code ng-bind="git.receiver.root"></code></p>
+            <p ng-if="git.receiver.active"><span translate>Selected release</span> · <code ng-bind="git.receiver.active"></code></p>
+            <p class="alert alert-warning" ng-if="git.receiver.problem" ng-bind="git.receiver.problem"></p>
+            <details ng-if="git.receiver.missing.length">
+              <summary translate>Missing files · up to 256 per pass</summary>
+              <div ng-repeat="path in git.receiver.missing track by $index"><code ng-bind="path"></code></div>
+            </details>
+            <button class="btn btn-default" ng-if="git.receiver.enabled" ng-click="git.receiverAction('retry')" translate>Check now</button>
+            <label><span translate>Verify the sender and type the inbox ID</span> · <code>{{git.inbox}}</code>
+              <input class="form-control" ng-model="git.inboxConfirm" autocomplete="off">
+            </label>
+            <button class="btn btn-primary" ng-disabled="git.inboxConfirm !== git.inbox" ng-click="git.receiverAction(git.receiver.enabled ? 'disable' : 'enable')">{{(git.receiver.enabled ? 'Disable receiver' : 'Enable receiver') | translate}}</button>
+          </div>
+        </details>
         <div class="review-notice" role="status" ng-if="git.busy"><span class="fas fa-spinner fa-spin"></span> <span translate>Working locally…</span></div>
         <div class="alert alert-danger" role="alert" ng-if="git.error">{{git.error}}</div>
         <div class="alert alert-info" role="status" ng-if="git.message">{{git.message | translate}}</div>
@@ -137,6 +164,14 @@
               <span ng-if="git.configCount"><span class="fas fa-sliders"></span> {{git.configCount}} <span translate>configuration files</span></span>
             </div>
             <div ng-if="git.item.release && git.names(git.item)">
+              <details ng-if="git.item.release === git.board.head">
+                <summary translate>Send complete release manifest</summary>
+                <p translate>This selects the full published Git tree for enabled receivers once all files match. Use a separate staging folder.</p>
+                <label><span translate>Release folder ID</span> · <code>{{git.live}}</code>
+                  <input class="form-control" ng-model="git.sealConfirm" autocomplete="off">
+                </label>
+                <button class="btn btn-primary" ng-disabled="git.sealConfirm !== git.live" ng-click="git.act('seal')" translate>Send complete release manifest</button>
+              </details>
               <div class="review-line">
                 <button class="btn btn-default btn-sm" ng-click="git.checkDelivery()">
                   <span class="fas fa-cloud-arrow-down" aria-hidden="true"></span> <span translate>Check delivery</span>

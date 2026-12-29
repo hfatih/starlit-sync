@@ -43,6 +43,7 @@ type folder struct {
 	root    *os.Root
 	matcher *ignore.Matcher
 	marker  string
+	staging bool
 }
 
 type pair struct{ test, live folder }
@@ -59,7 +60,7 @@ func openFolder(cfg config.FolderConfiguration, path string) (folder, error) {
 		return folder{}, err
 	}
 	root, err := os.OpenRoot(path)
-	return folder{root, m, fs.UnicodeLowercaseNormalized(cfg.MarkerName)}, err
+	return folder{root: root, matcher: m, marker: fs.UnicodeLowercaseNormalized(cfg.MarkerName), staging: cfg.Type == config.FolderTypeSendOnly}, err
 }
 
 func sum(data []byte) string {
@@ -90,6 +91,13 @@ func (p pair) allowed(path string) bool {
 }
 
 func (f folder) allowed(path string) bool {
+	if f.staging && strings.EqualFold(path, manifestName) {
+		return false
+	}
+	return f.permitted(path)
+}
+
+func (f folder) permitted(path string) bool {
 	if !valid(path) {
 		return false
 	}

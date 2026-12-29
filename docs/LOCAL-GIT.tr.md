@@ -4,6 +4,22 @@ Test sunucusunda değişen satırları veya dosyaları seç, incele ve onayladı
 
 ![Yerel Git ekranında bir server.cfg satırının karşılaştırılması](screenshots/local-git.png)
 
+## Eksiksiz sürüm alıcısı
+
+**Sunucuyu doğrudan eşitleme klasöründen çalıştırma.** Normal eşitlemede dosyalar tek tek gelir. Bu koruma için iki uçta da Starlit .13 veya üstü ve sunucuda ayrı bir başlatma düzeni gerekir. Sistem bir sonraki başlatmada kullanılacak sürümü seçer. Çalışan sunucuyu durdurmaz veya yeniden başlatmaz.
+
+1. Göndericide ayrı ve başlangıçta boş bir **Yalnız Gönder** klasörü oluştur. İlk sürümde gerekli bütün dosyaları yerel PR’larla onaylayıp aktar. Birden fazla PR kullanabilirsin. Sonraki sürümlerde tek satır gönderebilirsin. Seçmediğin değişiklikler testte kalır. Git geçmişine hiç girmemiş dosyaları elle ekleme.
+2. Alıcıda klasörü **Yalnız Al** olarak yalnız güvenilir göndericiyle paylaş. Silmeleri kabul et. **Yerel Git** ekranında üstteki iki seçimi boş bırak. **Eksiksiz sürüm alıcısı** bölümünde klasörü seç, gönderici kimliğini doğrula, klasör kimliğini yaz ve **Alıcıyı aç**. Her profilde bir alıcı kullanılabilir.
+3. Göndericide son aktarılmış PR’ı aç. **Tam sürüm listesini gönder** altında hazırlama klasörünün kimliğini yaz ve gönder. Starlit, yayımlanan Git ağacına karşı tüm dosyaları kontrol edip ayrılmış `starlit-release.v1.json` dosyasını oluşturur. Yalnız PR aktarmak bu adımı tetiklemez. Geri almak için geri alma PR’ını onaylayıp aktar ve yeni liste gönder.
+4. Alıcıda **Yenile** ile durumu gör. Bağlantı gelince alıcı listeyi göndericinin diziniyle karşılaştırır. Eksik dosyaları 15 saniye aralıkla en fazla 256 yol halinde yeniden ister. Yerel değişiklik varsa üzerine yazmaya zorlamaz. Boyut veya SHA-256 uyuşmazlığı, ek dosya, bağlantı ya da disk hatasında seçim değişmez. Önceki sürüm yoksa başlatıcı durur. Bir sonraki sürümü hazırlamadan önce gerekli tüm alıcılardaki seçili Git kaydını kontrol et.
+5. **Başlatmaya hazır** durumunda alıcının gösterdiği `ReleaseRoot` değerini kullan. Başlatıcı güvenilir, ayrıca kurulmuş sunucu programını seçili sürümün klasöründe çalıştırır. Aşağıdaki yollar örnektir.
+
+```powershell
+.\Start-StarlitRelease.ps1 -ReleaseRoot 'D:\Starlit\starlit-live\<anahtar>' -Executable 'D:\Server\FXServer.exe' -ServerArguments @('+exec','server.cfg')
+```
+
+Alıcı, Starlit veri dizinindeki `starlit-live/<anahtar>/v-<özet>/files` içeriğini doğrulayıp `current.json` dosyasını tek adımda değiştirir. Başlatıcı açılışta listeyi ve bütün dosyaları yeniden doğrular. Günlükleri, veritabanını ve önbelleği sürüm ağacının dışında tut. Önceki sürümler kendiliğinden silinmez. Disk alanını izle. Sabit bağlantı destekli yerel disk, en çok 100.000 dosya, dosya başına 64 MiB, toplam 16 GiB ve en çok 32 MiB liste desteklenir. İçerik kontrolü yapılandırmanın oyun içinde doğru çalışacağını garanti etmez.
+
 ## PR açmadan otomatik Git yedekleri
 
 Starlit, Git’ten okuyacağı dosyanın boyutunu belleğe almadan önce kontrol eder. Mevcut dosyanın Git kopyasını doğruladıktan sonra geri yükler. Yazma tamamlandıktan sonra tarayıcı kapansa bile yeni yedeği oluşturmak ve doğrulamak için 90 saniyeye kadar çalışabilir. Bağlantı koparsa aynı işlemi tekrarlamadan önce test dosyasını kontrol et ve geçmişi yenile.

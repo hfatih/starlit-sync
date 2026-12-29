@@ -260,6 +260,11 @@ func (s *service) Serve(ctx context.Context) error {
 
 	restMux := httprouter.New()
 	if s.history != nil {
+		if s.history.Receiver != nil {
+			restMux.HandlerFunc(http.MethodPost, "/rest/starlit/receiver", localGitHandler(s, s.history.Receiver.Run, func(q starlitgit.ReceiverRequest) bool {
+				return q.Action != "status"
+			}))
+		}
 		restMux.HandlerFunc(http.MethodPost, "/rest/starlit/history", localGitHandler(s, s.starlitHistory, func(q starlitgit.HistoryRequest) bool {
 			return q.Action == "restore"
 		}))

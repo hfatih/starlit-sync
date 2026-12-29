@@ -4,8 +4,10 @@ package model
 import (
 	"context"
 	"errors"
+	"path/filepath"
 
 	"github.com/syncthing/syncthing/lib/config"
+	"github.com/syncthing/syncthing/lib/fs"
 	"github.com/syncthing/syncthing/lib/protocol"
 )
 
@@ -23,6 +25,75 @@ func (m *model) ApplyLocalChange(ctx context.Context, id, path string, change fu
 		return false, ErrFolderMissing
 	}
 	return runner.applyLocalChange(ctx, path, change)
+}
+
+// RepairMissingRelease queues only absent files in a dedicated receive-only
+// inbox. Never revert a whole share, replace a local edit or alter a sender.
+func (m *model) RepairMissingRelease(ctx context.Context, folder config.FolderConfiguration, source protocol.DeviceID, paths []string) error {
+	m.mut.RLock()
+	runner, _ := m.folderRunners.Get(folder.ID)
+	f, ok := runner.(*receiveOnlyFolder)
+	online := m.remoteFolderStates[source][folder.ID] == remoteFolderValid
+	m.mut.RUnlock()
+	if !ok || !online || f.Type != config.FolderTypeReceiveOnly || f.Path != folder.Path || !f.SharedWith(source) {
+		return errors.New("Waiting for the release sender")
+	}
+	// The change callback runs on the folder worker. A missing receive-only
+	// file can have a local deletion flag that suppresses the normal pull.
+	req := syncRequest{
+		err: make(chan error, 1),
+		change: func() error {
+			if err := f.CheckPath(); err != nil {
+				return err
+			}
+			defer f.SchedulePull()
+			for _, name := range paths {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				name = filepath.FromSlash(name)
+				if _, err := f.mtimefs.Lstat(name); !fs.IsNotExist(err) || f.ignores.Match(name).IsIgnored() {
+					continue
+				}
+				remote, found, err := m.sdb.GetDeviceFile(folder.ID, source, name)
+				if err != nil {
+					return err
+				}
+				if !found || remote.IsDeleted() || remote.IsInvalid() || remote.Type != protocol.FileInfoTypeFile {
+					continue
+				}
+				local, found, err := m.sdb.GetDeviceFile(folder.ID, protocol.LocalDeviceID, name)
+				if err != nil {
+					return err
+				}
+				if !found {
+					continue
+				}
+				if !local.IsDeleted() {
+					f.ScheduleForceRescan(name)
+					continue
+				}
+				if !local.IsReceiveOnlyChanged() || local.Type != protocol.FileInfoTypeFile {
+					continue
+				}
+				local.LocalFlags &^= protocol.FlagLocalReceiveOnly
+				local.Version = protocol.Vector{}
+				if err := f.updateLocalsFromScanning([]protocol.FileInfo{local}); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		fn: func(context.Context) error { return nil },
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-f.done:
+		return context.Canceled
+	case f.doInSyncChan <- req:
+		return <-req.err
+	}
 }
 
 func (f *folder) applyLocalChange(ctx context.Context, path string, change func() error) (bool, error) {

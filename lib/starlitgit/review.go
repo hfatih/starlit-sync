@@ -88,6 +88,7 @@ type Board struct {
 
 type Reply struct {
 	*Board
+	Sealed   int       `json:"sealed,omitempty"`
 	Delivery *Delivery `json:"delivery,omitempty"`
 	File     *Change   `json:"file,omitempty"`
 	Files    []Change  `json:"files,omitempty"`
@@ -372,11 +373,14 @@ func (s *Service) Run(ctx context.Context, q Request) (Reply, error) {
 	// A commit survives hold/reapprove and close/reopen cycles. Bind every
 	// decision to the exact history shown to the caller as well as the bytes.
 	switch q.Action {
-	case "approve", "hold", "close", "reopen", "comment", "publish", "rollback", "recover":
+	case "approve", "hold", "close", "reopen", "comment", "publish", "rollback", "recover", "seal":
 		if item == nil || q.Revision != len(item.History) || (len(item.Files) > 0 && item.Commit == "") {
 			return res, errors.New("Review changed. Refresh and inspect it again.")
 		}
 		expected := item.Commit
+		if q.Action == "seal" {
+			expected = item.Release
+		}
 		if q.Action == "recover" {
 			if p.Pending == nil || p.Pending.Next == "" {
 				return res, errors.New("Confirm the interrupted release folder")
@@ -409,6 +413,11 @@ func (s *Service) Run(ctx context.Context, q Request) (Reply, error) {
 		return res, err
 	}
 	switch q.Action {
+	case "seal":
+		if q.Confirm != p.to.ID || item.State != "published" || p.Head == "" || item.Release != p.Head || p.to.Paused {
+			return res, errors.New("Confirm the latest published review and the staging folder.")
+		}
+		res.Sealed, err = s.seal(ctx, p, item)
 	case "issue", "create", "rollback":
 		err = p.create(ctx, q, item)
 	case "comment", "close", "reopen", "approve", "hold":

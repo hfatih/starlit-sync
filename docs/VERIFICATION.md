@@ -1,5 +1,9 @@
 # Verification · 2026-12-29
 
+## v2.2.0-starlit.13
+
+Windows amd64 build with Go 1.27.5 and `noupgrade`. Scope covers source review, Go formatting, JavaScript and PowerShell syntax, Turkish translation JSON, Git diff checks, compilation and ZIP integrity. No application runs, test suites, server launches, transfers, fault injection or performance measurements for this release. Earlier reports and screenshots describe earlier versions. Automatic repair, interruption recovery and selection on a real receiver remain unverified at runtime.
+
 ## v2.2.0-starlit.12
 
 Windows amd64 production build with Go 1.27.5 and `noupgrade`. Scope covers source review, Go formatting, JavaScript syntax, Turkish translation JSON, Git diff checks, compilation and package integrity. No application launch, test runs, transfers, device connections, interruption simulations or benchmarks. Resumption, receipt reporting and behavior under filesystem or network failures remain unverified at runtime.

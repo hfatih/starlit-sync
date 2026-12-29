@@ -30,7 +30,7 @@ jobs:
       - if: runner.os == 'Windows'
         run: go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
       - run: go test ./lib/starlitgit
-      - run: go run build.go -no-upgrade -version v2.2.0-starlit.12 build syncthing
+      - run: go run build.go -no-upgrade -version v2.2.0-starlit.13 build syncthing
       - name: Verify the complete embedded UI
         if: runner.os == 'Linux'
         shell: bash
@@ -48,6 +48,7 @@ jobs:
           path: |
             starlit-sync*
             Start-StarlitSync.ps1
+            Start-StarlitRelease.ps1
             Install-StarlitSync.ps1
             Install-StarlitSync.cmd
             README.md

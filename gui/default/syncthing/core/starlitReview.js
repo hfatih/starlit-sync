@@ -15,6 +15,28 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
     vm.labels = {create: 'Review opened', issue: 'Issue opened', comment: 'Comment', approve: 'Approved',
         hold: 'On hold', close: 'Closed', reopen: 'Reopened', publish: 'Saved to release folder', rollback: 'Revert requested', recover: 'Recovered'};
     vm.sources = function (f) { return f.type !== 'receiveencrypted' && f.filesystemType === 'basic'; };
+    vm.inboxes = function (f) { return f.type === 'receiveonly' && f.filesystemType === 'basic'; };
+    vm.phases = {checking: 'Checking files', waiting: 'Waiting for complete release', active: 'Ready for launch', disabled: 'Disabled'};
+    vm.receiverAction = function (action) {
+        if (vm.busy) { return; }
+        if (action === 'status') { vm.receiver = null; }
+        vm.error = vm.message = '';
+        var request = {action: action, folder: vm.inbox, sender: (vm.receiver || {}).sender, confirm: vm.inboxConfirm};
+        vm.inboxConfirm = '';
+        if (!vm.inbox) { return; }
+        vm.busy = true;
+        return $http.post(urlbase + '/starlit/receiver', request).then(function (res) {
+            vm.receiver = res.data;
+            if (vm.receiver.problem) {
+                var parts = vm.receiver.problem.split(': ');
+                vm.receiver.problem = $translate.instant(parts.shift()) + (parts.length ? ': ' + parts.join(': ') : '');
+            }
+            if (action === 'retry') { vm.message = 'Check queued. Refresh for the result.'; }
+        }, function (err) {
+            vm.receiver = null;
+            vm.error = $translate.instant(typeof err.data === 'string' ? err.data.trim() : 'Could not load the review.');
+        }).finally(function () { vm.busy = false; });
+    };
     vm.targets = function (f) { return f.type === 'sendonly' && f.filesystemType === 'basic' && f.id !== vm.test; };
     vm.canBackUp = function () {
         var folder = ($scope.folders || {})[vm.test];
@@ -206,7 +228,7 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
             var message = typeof err.data === 'string' ? err.data.trim() : 'Could not load the review.';
             var parts = message.split(': ');
             vm.error = $translate.instant(parts.shift()) + (parts.length ? ': ' + parts.join(': ') : '');
-            vm.confirm = '';
+            vm.confirm = vm.sealConfirm = '';
             vm.uncertain = false;
             vm.deletes = false;
             if (action === 'list') {
@@ -242,13 +264,15 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         vm.tab = tab;
         vm.item = vm.preview = vm.proposal = null;
         vm.form = {};
-        vm.confirm = vm.comment = '';
+        vm.confirm = vm.comment = vm.sealConfirm = '';
         vm.deletes = false;
         vm.archive = vm.snapshot = null;
         vm.fileHistory = '';
         if (tab === 'history') { vm.backups('history'); }
     };
     vm.changePair = function () {
+        vm.inbox = vm.inboxConfirm = '';
+        vm.receiver = null;
         resetFiles();
         vm.switchTab('compare');
         vm.error = vm.message = vm.prefix = '';
@@ -353,13 +377,15 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         var item = action === 'recover' ? vm.pendingItem : vm.item;
         if (!item) { return; }
         var commit = action === 'recover' ? vm.board.pending.next : item.commit;
+        if (action === 'seal') { commit = item.release; }
         call(action, {id: item.id, commit: commit, revision: item.history.length,
             attempt: action === 'recover' ? vm.board.pending.attempt : undefined,
             uncertain: action === 'recover' && vm.uncertain && vm.uncertainFile ? vm.uncertainFile.path : undefined,
-            note: vm.comment || '', confirm: vm.confirm || '', deletes: !!vm.deletes}, function (data) {
+            note: vm.comment || '', confirm: (action === 'seal' ? vm.sealConfirm : vm.confirm) || '', deletes: !!vm.deletes}, function (data) {
             if (action === 'publish' || action === 'recover') { resetFiles(); }
             vm.show(data.items[action === 'rollback' ? data.items.length - 1 : item.id - 1]);
             if (action === 'publish') { vm.message = 'Saved in the release folder. Check device sync status for delivery.'; }
+            if (action === 'seal') { vm.message = 'Release manifest saved. Check activation on the receiver.'; }
             if (action === 'recover') { vm.message = 'Previous files restored. The review needs a new approval.'; }
         });
     };
@@ -369,7 +395,9 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
     function clearConfirmation() {
         $scope.$evalAsync(function () {
             vm.preview = null;
-            vm.diff = vm.confirm = '';
+            vm.diff = vm.confirm = vm.sealConfirm = vm.inboxConfirm = '';
+            vm.inbox = '';
+            vm.receiver = null;
             vm.safetyCopy = '';
             vm.deletes = false;
             vm.uncertain = false;

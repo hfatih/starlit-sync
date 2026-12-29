@@ -2,6 +2,22 @@
 
 [Türkçe kullanım](LOCAL-GIT.tr.md)
 
+## Complete releases
+
+**Never serve files directly from the inbox.** Normal sync delivers individual files. This optional mode requires Starlit .13 or newer on both ends and a separate server launcher. It selects a version for the next start and leaves running processes alone.
+
+1. Start with a dedicated empty Send Only share. Publish the entire initial set through one or more approved local reviews. Future reviews can change a single line. Keep unreviewed files out of this share.
+2. On the receiver use a dedicated Receive Only inbox accepting deletions from just one trusted sender. In **Local Git**, leave both top selectors empty. Open **Receive complete releases**, check the sender ID, type the inbox ID and enable the receiver. One inbox per profile is supported.
+3. On the latest published review, confirm the staging folder ID and choose **Send complete release manifest**. This explicit step matches the full published Git tree and writes reserved file `starlit-release.v1.json`. For rollback publish a reviewed revert and send a new manifest.
+4. Refresh the receiver. It checks the connected sender’s index and requests missing files in batches of up to 256 every 15 seconds. It does not force replacement of local edits. If verification fails, the previous selection remains. Confirm the selected Git ID on all required receivers before staging the next update.
+5. Use the **ReleaseRoot** shown on the receiver and a trusted, separately installed server executable. Example paths below.
+
+```powershell
+.\Start-StarlitRelease.ps1 -ReleaseRoot 'D:\Starlit\starlit-live\<key>' -Executable 'D:\Server\FXServer.exe' -ServerArguments @('+exec','server.cfg')
+```
+
+Starlit verifies the file set, lengths and SHA-256 in the private `starlit-live/<key>/v-<digest>/files` tree before replacing `current.json` atomically. The launcher rechecks everything before starting in that directory and stops if no complete version exists. Keep logs, caches and databases outside the tree. Monitor disk space as old versions are retained. Requires hard links. Limits are 100,000 files, 64 MiB per file, 16 GiB total and a 32 MiB manifest. Byte verification cannot validate game configuration or guarantee simultaneous activation across machines.
+
 **Preview selected changes** shows the resulting file's size, SHA-256 and available diff. The full comparison still shows the entire source file. Selecting all removals from a file absent on test deletes the release copy and requires deletion approval. Open a fresh comparison after an upgrade. Line selections belong to a specific path, input pair and, for restores, backup commit. Existing PRs keep their saved contents.
 
 When a moved setting such as `set locale` or `sv_maxclients` would appear more often than in either file, select its removal and addition together. Commands that affect different principals or resources may appear on separate rows. Review the result because the picker does not interpret the server configuration. Text containing lone carriage returns only supports whole-file selection.

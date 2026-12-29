@@ -6,6 +6,8 @@ Yumuşak pembe Starlit teması ve daha kolay senkronizasyon ayarları sunan bir 
 
 Temel sürüm [Syncthing v2.2.0](https://github.com/syncthing/syncthing/releases/tag/v2.2.0). Starlit Sync ile standart Syncthing birbirine bağlanabilir.
 
+**[v2.2.0-starlit.13 · Windows için indir](https://github.com/hfatih/starlit-sync/releases/tag/v2.2.0-starlit.13)** · İsteğe bağlı eksiksiz sürüm alıcısı, eksik dosyaları yeniden ister. Sunucuyu eşitleme klasöründen ayrı tutar ve ancak listenin tamamını doğruladığında bir sonraki açılış için yeni sürümü seçer. [İki cihazı ayarlama](docs/LOCAL-GIT.tr.md#eksiksiz-sürüm-alıcısı) · [Doğrulama kapsamı](docs/VERIFICATION.md)
+
 **v2.2.0-starlit.12 · Teslimat ve kesilen indirmeler** Alıcı yarım dosyadaki doğrulanmış blokları kullanır. Yayımlanan PR üzerinden her alıcının son bildirdiği dosyaları kontrol edebilirsin. [Teslimat kılavuzu](docs/LOCAL-GIT.tr.md#teslimatı-kontrol-et) · [Doğrulama kapsamı](docs/VERIFICATION.md)
 
 **v2.2.0-starlit.11 · Kesinti kurtarması** Gönderimde ve geri almada ilerleme dosya bazında kaydedilir. Bağlantı koparsa arayüz yazma işlemini tekrarlamadan yerel durumu sorgular. [Kurtarma kılavuzu](docs/LOCAL-GIT.tr.md#geri-alma-ve-yarım-kalan-işlemler) · [Doğrulama kapsamı](docs/VERIFICATION.md)
@@ -58,7 +60,7 @@ Temel sürüm [Syncthing v2.2.0](https://github.com/syncthing/syncthing/releases
 
 ## Windows'ta başla
 
-Son başarılı [Starlit Sync derlemesinden](https://github.com/hfatih/starlit-sync/actions/workflows/starlit-sync.yml) Windows paketini indir, tamamını çıkart ve **starlit-sync.exe** dosyasını çalıştır. Tarayıcı kendiliğinden açılır. Starlit'e ait ayar klasörünü açıkça seçen `Start-StarlitSync.ps1` dosyasını da kullanabilirsin.
+[Sürümler](https://github.com/hfatih/starlit-sync/releases/latest) sayfasından Windows ZIP paketini indir, tamamını çıkart ve **starlit-sync.exe** dosyasını çalıştır. Tarayıcı kendiliğinden açılır. Starlit'e ait ayar klasörünü açıkça seçen `Start-StarlitSync.ps1` dosyasını da kullanabilirsin.
 
 Windows'ta ayrı kullanıcı kurulumu için **Install-StarlitSync.cmd** dosyasına çift tıkla (veya `Install-StarlitSync.ps1` çalıştır). Uygulama `%LOCALAPPDATA%/Programs/Starlit Sync` içine kopyalanır; Başlat menüsüne ayrı **Starlit Sync** kısayolu eklenir. Kendiliğinden başlamaz ve hizmet kurmaz; mevcut Syncthing kurulumunu değiştirmez. Taşınabilir exe ile de kullanılabilir.
 
@@ -134,7 +136,7 @@ go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
 Linux/macOS:
 
 ```sh
-go run build.go -no-upgrade -version v2.2.0-starlit.12 build syncthing
+go run build.go -no-upgrade -version v2.2.0-starlit.13 build syncthing
 ./starlit-sync serve
 ```
 

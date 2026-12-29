@@ -6,6 +6,8 @@ A [Syncthing](https://github.com/syncthing/syncthing) fork with the soft pink St
 
 Based on [Syncthing v2.2.0](https://github.com/syncthing/syncthing/releases/tag/v2.2.0). Starlit Sync and standard Syncthing can connect to each other.
 
+**[v2.2.0-starlit.13 · Download for Windows](https://github.com/hfatih/starlit-sync/releases/tag/v2.2.0-starlit.13)** · Optional complete releases. Keep the server separate from the receive folder. Starlit retries missing files and selects a version for the next launch only after verifying its entire file list. [Set up both devices](docs/LOCAL-GIT.md#complete-releases) · [Verification scope](docs/VERIFICATION.md)
+
 **v2.2.0-starlit.12 · Transfer recovery and receipt checks** reuses verified ranges in partial downloads and adds an on-demand comparison with each recipient’s announced file versions. [Delivery guide](docs/LOCAL-GIT.md#check-delivery) · [Verification scope](docs/VERIFICATION.md)
 
 **v2.2.0-starlit.11 · Interrupted releases** tracks each file during publishing and rollback. After a lost response the UI checks local status without repeating the write. [Recovery guide](docs/LOCAL-GIT.md#sync-conflicts-and-interrupted-releases) · [Verification scope](docs/VERIFICATION.md)
@@ -58,7 +60,7 @@ Based on [Syncthing v2.2.0](https://github.com/syncthing/syncthing/releases/tag/
 
 ## Get started on Windows
 
-Download the Windows artifact from the latest successful [Starlit Sync build](https://github.com/hfatih/starlit-sync/actions/workflows/starlit-sync.yml), extract the whole package, and run **starlit-sync.exe**. The browser opens automatically. You can also run `Start-StarlitSync.ps1`, which explicitly selects Starlit's own configuration directory.
+Download the Windows ZIP from [Releases](https://github.com/hfatih/starlit-sync/releases/latest), extract the whole package, and run **starlit-sync.exe**. The browser opens automatically. You can also run `Start-StarlitSync.ps1`, which explicitly selects Starlit's own configuration directory.
 
 For a separate per-user Windows installation, double-click **Install-StarlitSync.cmd** (or run `Install-StarlitSync.ps1`). It copies the app to `%LOCALAPPDATA%/Programs/Starlit Sync` and adds a distinct **Starlit Sync** Start menu shortcut. It does not start automatically, install a service or change a Syncthing installation. The portable executable remains available.
 
@@ -134,7 +136,7 @@ go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0
 On Linux/macOS:
 
 ```sh
-go run build.go -no-upgrade -version v2.2.0-starlit.12 build syncthing
+go run build.go -no-upgrade -version v2.2.0-starlit.13 build syncthing
 ./starlit-sync serve
 ```
 
