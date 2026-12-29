@@ -130,7 +130,7 @@
                 <button ng-if="!git.item && git.lines[file.path]" class="review-partial" ng-click="git.whole(file, false)" title="{{'Clear line selection' | translate}}" aria-label="{{'Clear line selection' | translate}}">−</button>
                 <span ng-class="{added: !file.before, removed: !file.after}" class="review-kind">{{git.kind(file) | translate}}</span>
                 <button class="review-path" ng-click="git.inspect(file)"><span ng-if="git.configFile(file)" class="fas fa-sliders" aria-hidden="true"></span> {{file.path}}</button>
-                <span class="review-count" ng-if="file.lines || (!git.item && git.lines[file.path])">{{(file.lines || git.lines[file.path]).length}} <span translate>selected lines</span></span>
+                <span class="review-count" ng-if="file.lines || (!git.item && git.lines[file.path])">{{file.lines ? file.lines.length : git.lines[file.path].size}} <span translate>selected lines</span></span>
                 <small>{{file.oldSize | number:0}} → {{file.size | number:0}} B</small>
               </div>
             </div>
@@ -143,7 +143,7 @@
               </div>
               <div class="line-picker" ng-if="git.edits.length && !git.item">
                 <div class="line-actions">
-                  <strong ng-if="!git.picks[git.preview.path]">{{git.lines[git.preview.path].length || 0}} / {{git.edits.length}} <span translate>selected lines</span></strong>
+                  <strong ng-if="!git.picks[git.preview.path]">{{git.lines[git.preview.path].size || 0}} / {{git.edits.length}} <span translate>selected lines</span></strong>
                   <strong ng-if="git.picks[git.preview.path]" translate>Whole file</strong>
                   <button class="btn btn-link btn-sm" ng-click="git.whole(git.preview, true)" translate>Whole file</button>
                   <button class="btn btn-link btn-sm" ng-click="git.whole(git.preview, false)" translate>Clear</button>
@@ -154,7 +154,7 @@
                   <div ng-if="git.tab === 'history'" class="line-header"><span translate>Current test file</span><span translate>Saved version</span></div>
                   <div class="line-options">
                     <label ng-repeat="edit in git.edits | limitTo:git.lineLimit track by edit.id" class="line-option" ng-class="{chosen: edit.checked}">
-                      <input type="checkbox" ng-model="edit.checked" ng-change="git.toggleLine()">
+                      <input type="checkbox" ng-model="edit.checked" ng-change="git.toggleLine(edit)">
                       <span class="line-before"><span ng-if="edit.oldLine"><b>− {{edit.oldLine}}</b> <span ng-bind="edit.old"></span><i ng-if="edit.oldEOF" title="{{'No final newline' | translate}}"> ∅</i></span></span>
                       <span class="line-after"><span ng-if="edit.newLine"><b>+ {{edit.newLine}}</b> <span ng-bind="edit.new"></span><i ng-if="edit.newEOF" title="{{'No final newline' | translate}}"> ∅</i></span></span>
                     </label>
@@ -163,17 +163,24 @@
                 </div>
               </div>
               <div ng-if="!git.edits.length || git.context">
-                <p ng-if="git.tab !== 'history'" class="help-block" translate>− Release folder · + Proposed version</p>
+                <p ng-if="git.tab === 'compare'" class="help-block" translate>− Release folder · + Full test file</p>
+                <p ng-if="git.item" class="help-block" translate>− Release folder · + Proposed version</p>
                 <p ng-if="git.tab === 'history'" class="help-block" translate>− Current test file · + Saved version</p>
                 <pre ng-if="git.diff" tabindex="0" starlit-diff="git.diff"></pre>
               </div>
+              <p class="alert alert-warning" ng-if="!git.preview.after && (git.item || git.picks[git.preview.path] || git.lines[git.preview.path].size === git.edits.length)" translate>This selection deletes the entire release file.</p>
               <div ng-if="!git.item && git.lines[git.preview.path]">
                 <button class="btn btn-default btn-sm line-preview" ng-click="git.previewSelection()" translate>Preview selected changes</button>
-                <pre ng-if="git.proposed" tabindex="0" starlit-diff="git.proposed"></pre>
+                <div ng-if="git.proposal" role="status">
+                  <strong translate>Result of the selected changes</strong> · {{git.kind(git.proposal.file) | translate}} · {{git.proposal.file.size | number:0}} B
+                  <pre ng-if="git.proposal.diff" tabindex="0" starlit-diff="git.proposal.diff"></pre>
+                  <p ng-if="!git.proposal.diff && git.proposal.file.after" translate>Empty, binary or larger than 512 KiB. Compare SHA-256 below.</p>
+                  <code ng-if="git.proposal.file.after">SHA-256 · {{git.proposal.file.after}}</code>
+                </div>
               </div>
               <p ng-if="!git.diff && git.preview.before !== git.preview.after" translate>Empty, binary or larger than 512 KiB. Compare SHA-256 below.</p>
               <p ng-if="git.preview.before === git.preview.after" class="added" translate>This file already matches the backup.</p>
-              <details ng-attr-open="{{git.diff ? undefined : ''}}"><summary>SHA-256</summary>
+              <details ng-attr-open="{{git.diff ? undefined : ''}}"><summary>SHA-256 · <span translate>Whole file</span></summary>
                 <code>− {{git.preview.before || '∅'}}</code><br><code>+ {{git.preview.after || '∅'}}</code>
               </details>
               <div ng-if="git.tab === 'history' && git.preview.before !== git.preview.after" class="review-confirm">
@@ -192,7 +199,7 @@
             <div ng-repeat="file in git.selectedFiles track by file.path">
               <button class="btn btn-link btn-sm" ng-click="git.whole(file, false)" translate>Clear</button>
               <code ng-bind="file.path"></code>
-              <span ng-if="git.lines[file.path]">{{git.lines[file.path].length}} <span translate>selected lines</span></span>
+              <span ng-if="git.lines[file.path]">{{git.lines[file.path].size}} <span translate>selected lines</span></span>
               <span ng-if="git.picks[file.path]" translate>Whole file</span>
             </div>
           </details>

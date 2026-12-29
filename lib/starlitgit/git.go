@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -133,18 +134,19 @@ func (g repository) snapshot(ctx context.Context, p *Review, blobs []contents, p
 	return strings.TrimSpace(string(out)), err
 }
 
+var errSnapshot = errors.New("Git snapshot does not match the reviewed file")
+
 // Read both versions in one Git process. Paths are single-line and blobs are
 // length-prefixed, so newlines and NULs inside file contents are unambiguous.
 func (g repository) reviewBlobs(ctx context.Context, commit string, files []Change) ([]contents, error) {
-	invalid := errors.New("Git snapshot does not match the reviewed file")
 	if _, err := hex.DecodeString(commit); err != nil || (len(commit) != 40 && len(commit) != 64) || len(files) == 0 || len(files) > maxFiles {
-		return nil, invalid
+		return nil, errSnapshot
 	}
 	var input strings.Builder
 	remaining := int64(maxBatch)
 	for _, c := range files {
 		if !valid(c.Path) || c.Before == c.After || c.OldSize < 0 || c.Size < 0 || c.OldSize > remaining || c.Size > remaining-c.OldSize {
-			return nil, invalid
+			return nil, errSnapshot
 		}
 		remaining -= c.OldSize + c.Size
 		if c.Before != "" {
@@ -154,66 +156,125 @@ func (g repository) reviewBlobs(ctx context.Context, commit string, files []Chan
 			fmt.Fprintf(&input, "%s:%s\n", commit, c.Path)
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
-	defer cancel()
-	cmd := g.command(ctx, strings.NewReader(input.String()), "cat-file", "--batch")
-	out, err := cmd.StdoutPipe()
+	data := make([]contents, len(files))
+	err := g.blobBatch(ctx, input.String(), func(r *bufio.Reader) error {
+		read := func(digest string, size int64) ([]byte, error) {
+			if digest == "" && size == 0 {
+				return nil, nil
+			}
+			b, oid, err := readBlob(r, size)
+			if err != nil || len(oid) != len(commit) || sum(b) != digest {
+				return nil, errSnapshot
+			}
+			return b, nil
+		}
+		for i, c := range files {
+			var err error
+			if data[i].before, err = read(c.Before, c.OldSize); err != nil {
+				return err
+			}
+			if data[i].after, err = read(c.After, c.Size); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	r := bufio.NewReader(out)
-	read := func(digest string, size int64) ([]byte, error) {
-		if digest == "" && size == 0 {
-			return nil, nil
-		}
-		header, err := r.ReadSlice('\n')
-		if err != nil || len(header) <= len(commit) || string(header[len(commit):]) != " blob "+strconv.FormatInt(size, 10)+"\n" {
-			return nil, invalid
-		}
-		b := make([]byte, size)
-		if _, err := io.ReadFull(r, b); err != nil {
-			return nil, invalid
-		}
-		if end, err := r.ReadByte(); err != nil || end != '\n' || sum(b) != digest {
-			return nil, invalid
-		}
-		return b, nil
-	}
-	data := make([]contents, len(files))
-	for i, c := range files {
-		data[i].before, err = read(c.Before, c.OldSize)
-		if err == nil {
-			data[i].after, err = read(c.After, c.Size)
-		}
-		if err != nil {
-			cancel()
-			cmd.Wait()
-			return nil, err
-		}
-	}
-	if _, err := r.ReadByte(); err != io.EOF {
-		cancel()
-		cmd.Wait()
-		return nil, invalid
-	}
-	if err := cmd.Wait(); err != nil {
-		return nil, invalid
 	}
 	return data, nil
 }
 
-func (g repository) read(ctx context.Context, commit, path, digest string) ([]byte, error) {
-	if digest == "" {
-		return nil, nil
+func (g repository) blobBatch(ctx context.Context, input string, consume func(*bufio.Reader) error) error {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	cmd := g.command(ctx, strings.NewReader(input), "cat-file", "--batch")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
 	}
-	data, err := g.run(ctx, nil, "cat-file", "blob", commit+":"+path)
-	if err != nil || sum(data) != digest {
-		return nil, errors.New("Git snapshot does not match the reviewed file")
+	if err := cmd.Start(); err != nil {
+		return err
 	}
-	return data, nil
+	r := bufio.NewReader(out)
+	if err = consume(r); err == nil {
+		if _, e := r.ReadByte(); e != io.EOF {
+			err = errSnapshot
+		}
+	}
+	if err != nil {
+		cancel()
+	}
+	if e := cmd.Wait(); e != nil && err == nil {
+		return errSnapshot
+	}
+	return err
+}
+
+// Bound the allocation before reading any file content. A negative expected
+// size is used only for a history preview that has no review metadata.
+func blobHeader(r *bufio.Reader, expected int64) (string, int64, error) {
+	header, err := r.ReadSlice('\n')
+	if err != nil {
+		return "", 0, errSnapshot
+	}
+	oid, count, ok := strings.Cut(string(header[:len(header)-1]), " blob ")
+	if !ok || (len(oid) != 40 && len(oid) != 64) {
+		return "", 0, errSnapshot
+	}
+	size, err := strconv.ParseInt(count, 10, 64)
+	if err != nil || size < 0 || size > maxBatch || (expected >= 0 && size != expected) {
+		return "", 0, errSnapshot
+	}
+	return oid, size, nil
+}
+
+func readBlob(r *bufio.Reader, expected int64) ([]byte, string, error) {
+	oid, size, err := blobHeader(r, expected)
+	if err != nil {
+		return nil, "", err
+	}
+	data := make([]byte, size)
+	if _, err := io.ReadFull(r, data); err != nil {
+		return nil, "", errSnapshot
+	}
+	if end, err := r.ReadByte(); err != nil || end != '\n' {
+		return nil, "", errSnapshot
+	}
+	return data, oid, nil
+}
+
+func (a *archive) backupFile(ctx context.Context, commit, path string) ([]byte, error) {
+	var data []byte
+	err := a.blobBatch(ctx, commit+":"+path+"\n", func(r *bufio.Reader) error {
+		b, oid, err := readBlob(r, -1)
+		if err != nil {
+			return errors.New("Unknown backup file")
+		}
+		if len(oid) != len(commit) || !sameBlob(b, oid) {
+			return errSnapshot
+		}
+		data = b
+		return nil
+	})
+	return data, err
+}
+
+// Verify the actual Git bytes without allocating a second copy of the file.
+func (a *archive) verifyBackup(ctx context.Context, path, digest string, size int64) error {
+	return a.blobBatch(ctx, historyRef+":"+path+"\n", func(r *bufio.Reader) error {
+		if _, _, err := blobHeader(r, size); err != nil {
+			return err
+		}
+		h := sha256.New()
+		if _, err := io.CopyN(h, r, size); err != nil {
+			return errSnapshot
+		}
+		if end, err := r.ReadByte(); err != nil || end != '\n' || hex.EncodeToString(h.Sum(nil)) != digest {
+			return errSnapshot
+		}
+		return nil
+	})
 }
 
 func (g repository) diff(ctx context.Context, data contents) (string, error) {

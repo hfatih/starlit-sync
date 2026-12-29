@@ -74,6 +74,7 @@ type Board struct {
 
 type Reply struct {
 	*Board
+	File    *Change  `json:"file,omitempty"`
 	Files   []Change `json:"files,omitempty"`
 	Diff    string   `json:"diff,omitempty"`
 	Edits   []Edit   `json:"edits,omitempty"`
@@ -318,6 +319,9 @@ func (s *Service) Run(ctx context.Context, q Request) (Reply, error) {
 			}
 			if err == nil {
 				res.Diff, err = p.repo.diff(ctx, blobs[0])
+				// Return only the result metadata, without echoing thousands of edit IDs.
+				c := q.Files[0]
+				res.File = &Change{Path: c.Path, Before: c.Before, After: c.After, OldSize: c.OldSize, Size: c.Size}
 			}
 		}
 	case "publish":

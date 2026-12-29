@@ -29,6 +29,7 @@ type Edit struct {
 	OldEOF  bool   `json:"oldEOF,omitempty"`
 	NewEOF  bool   `json:"newEOF,omitempty"`
 	offset  int
+	setting string // single-valued .cfg setting that Git split into +/- rows
 }
 
 func splitLines(b []byte) []string {
@@ -59,13 +60,71 @@ func lineKey(line string) string {
 	return name
 }
 
+// Do not treat two access rules, bindings or resource commands as a value
+// change just because they start with the same verb. If a quoted argument
+// spans words, keep the rows separate rather than guessing its boundaries.
+func configKey(line string) string {
+	fields := strings.Fields(line)
+	if len(fields) == 0 || strings.HasPrefix(fields[0], "//") || fields[0][0] == '#' || fields[0][0] == ';' {
+		return ""
+	}
+	n := 1
+	switch strings.ToLower(fields[0]) {
+	case "set", "setr", "sets", "ensure", "start", "stop", "restart", "exec":
+		n = 2
+	case "add_ace", "remove_ace", "add_principal", "remove_principal", "bind", "unbind":
+		n = 3
+	case "rbind", "add_convar_permission":
+		n = 4
+	case "endpoint_add_tcp", "endpoint_add_udp":
+		return ""
+	default:
+		name, _, _ := strings.Cut(fields[0], "=")
+		return name
+	}
+	if len(fields) < n {
+		return ""
+	}
+	for _, arg := range fields[1:n] {
+		if strings.ContainsAny(arg, "\"'") && (len(arg) < 2 || arg[0] != arg[len(arg)-1] || (arg[0] != '"' && arg[0] != '\'')) {
+			return ""
+		}
+	}
+	return strings.Join(fields[:n], " ")
+}
+
+func settingName(line string) string {
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return ""
+	}
+	name, _, assignment := strings.Cut(fields[0], "=")
+	if strings.HasPrefix(name, "#") || strings.HasPrefix(name, ";") || strings.HasPrefix(name, "//") {
+		return ""
+	}
+	name = strings.ToLower(name)
+	switch name {
+	case "set", "setr", "sets":
+		if len(fields) > 1 && configKey(line) != "" {
+			return strings.ToLower(strings.Trim(fields[1], "\"'"))
+		}
+	case "port", "name", "slots", "mode", "trace":
+		return name
+	default:
+		if assignment || (len(fields) > 1 && fields[1] == "=") || strings.HasPrefix(name, "sv_") {
+			return name
+		}
+	}
+	return ""
+}
+
 // A removed setting and a new one can leave a hunk the same length. Match
 // only unambiguous keys in order, so picking a value cannot delete another
 // setting at the same line number. Unmatched rows stay independently selectable.
 func configEdits(old, next []string, add func(bool, bool)) {
 	positions := make(map[string]int, len(next))
 	for i, line := range next {
-		key := lineKey(line)
+		key := configKey(line)
 		if _, exists := positions[key]; exists || key == "" {
 			positions[key] = -1
 		} else {
@@ -74,11 +133,11 @@ func configEdits(old, next []string, add func(bool, bool)) {
 	}
 	counts := make(map[string]int, len(old))
 	for _, line := range old {
-		counts[lineKey(line)]++
+		counts[configKey(line)]++
 	}
 	cursor := 0
 	for _, line := range old {
-		key := lineKey(line)
+		key := configKey(line)
 		pos, ok := positions[key]
 		if !ok || pos < cursor || counts[key] != 1 {
 			add(true, false)
@@ -111,9 +170,14 @@ func span(start, count string) (int, int) {
 	return pos, n
 }
 
-func (g repository) edits(ctx context.Context, data contents, path string) ([]Edit, error) {
+// Source is the review path or the immutable commit:path for a restore.
+func (g repository) edits(ctx context.Context, data contents, source string) ([]Edit, error) {
 	normalize := func(b []byte) []byte {
-		return bytes.ReplaceAll(bytes.TrimPrefix(b, []byte(bom)), []byte("\r\n"), []byte("\n"))
+		b = bytes.TrimPrefix(b, []byte(bom))
+		if bytes.IndexByte(b, '\r') < 0 {
+			return b
+		}
+		return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
 	}
 	for _, b := range [][]byte{data.before, data.after} {
 		if len(b) > 512<<10 || !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
@@ -122,12 +186,20 @@ func (g repository) edits(ctx context.Context, data contents, path string) ([]Ed
 	}
 	// Compute coordinates from Git, then read content from the original bytes.
 	// A change of platform line endings must not mark every setting as edited.
-	diff, err := g.diffContext(ctx, contents{normalize(data.before), normalize(data.after)}, "--unified=0")
+	normalized := contents{normalize(data.before), normalize(data.after)}
+	// A bare CR can hide multiple settings in a single apparent Git line.
+	if bytes.IndexByte(normalized.before, '\r') >= 0 || bytes.IndexByte(normalized.after, '\r') >= 0 {
+		return nil, nil
+	}
+	diff, err := g.diffContext(ctx, normalized, "--unified=0")
 	if err != nil || diff == "" {
 		return nil, err
 	}
 	old, newLines := splitLines(data.before), splitLines(data.after)
-	config := strings.HasSuffix(strings.ToLower(path), ".cfg")
+	config := strings.HasSuffix(strings.ToLower(source), ".cfg")
+	// Bind coordinates to this exact comparison, including missing vs empty.
+	scope := sum(fmt.Appendf(nil, "%s\x00%s\x00%t:%s:%t:%s", g.dir, source,
+		data.before == nil, sum(data.before), data.after == nil, sum(data.after)))
 	var result []Edit
 	for _, m := range hunkHeader.FindAllStringSubmatch(diff, maxLineEdits+1) {
 		a, n := span(m[1], m[2])
@@ -149,7 +221,10 @@ func (g repository) edits(ctx context.Context, data contents, path string) ([]Ed
 				e.NewEOF = !strings.HasSuffix(newLines[b], "\n")
 				b++
 			}
-			e.ID = fmt.Sprintf("%d:%d:%d", e.offset, e.OldLine, e.NewLine)
+			if config && remove != insert {
+				e.setting = settingName(e.Old + e.New)
+			}
+			e.ID = sum(fmt.Appendf(nil, "%s:%d:%d:%d", scope, e.offset, e.OldLine, e.NewLine))[:32]
 			result = append(result, e)
 		}
 		if len(result)+max(n, k) > maxLineEdits {
@@ -189,6 +264,37 @@ func (g repository) edits(ctx context.Context, data contents, path string) ([]Ed
 	return result, nil
 }
 
+// A setting moved across a hunk may appear as two independent edits. Never
+// create more copies than either file contains. Unchanged rows cancel out.
+func checkSettings(edits []Edit, chosen map[string]bool) error {
+	type counts struct{ old, next, merged int }
+	settings := make(map[string]counts)
+	for _, e := range edits {
+		if e.setting == "" {
+			continue
+		}
+		c := settings[e.setting]
+		if e.OldLine != 0 {
+			c.old++
+			if !chosen[e.ID] {
+				c.merged++
+			}
+		} else {
+			c.next++
+			if chosen[e.ID] {
+				c.merged++
+			}
+		}
+		settings[e.setting] = c
+	}
+	for key, c := range settings {
+		if c.merged > max(c.old, c.next) {
+			return fmt.Errorf("Select the removal and addition together to avoid a duplicate setting: %s", key)
+		}
+	}
+	return nil
+}
+
 func applyLines(data contents, edits []Edit, ids []string) ([]byte, error) {
 	if len(ids) == 0 || len(ids) > len(edits) {
 		return nil, errSelection
@@ -199,6 +305,9 @@ func applyLines(data contents, edits []Edit, ids []string) ([]byte, error) {
 			return nil, errSelection
 		}
 		chosen[id] = true
+	}
+	if err := checkSettings(edits, chosen); err != nil {
+		return nil, err
 	}
 	old, newLines := splitLines(data.before), splitLines(data.after)
 	eol := "\n"
@@ -211,13 +320,16 @@ func applyLines(data contents, edits []Edit, ids []string) ([]byte, error) {
 	}
 	// Preserve unselected bytes verbatim. Joining a new row after an
 	// unterminated final line needs exactly one separator.
-	needsBreak := false
-	write := func(s string) {
-		if needsBreak {
-			out.WriteString(eol)
+	pending := ""
+	write := func(s, sep string) {
+		if pending != "" {
+			out.WriteString(pending)
+			pending = ""
 		}
 		out.WriteString(s)
-		needsBreak = !strings.HasSuffix(s, "\n")
+		if !strings.HasSuffix(s, "\n") {
+			pending = sep
+		}
 	}
 	cursor := 0
 	for _, e := range edits {
@@ -226,7 +338,7 @@ func applyLines(data contents, edits []Edit, ids []string) ([]byte, error) {
 		}
 		delete(chosen, e.ID)
 		for _, line := range old[cursor:e.offset] {
-			write(line)
+			write(line, eol)
 		}
 		cursor = e.offset
 		if e.OldLine != 0 {
@@ -234,21 +346,21 @@ func applyLines(data contents, edits []Edit, ids []string) ([]byte, error) {
 		}
 		if e.NewLine != 0 {
 			line := newLines[e.NewLine-1]
-			if !e.NewEOF {
-				sep := eol
-				if e.OldLine > 0 && !e.OldEOF {
-					sep = "\n"
-					if strings.HasSuffix(old[e.offset], "\r\n") {
-						sep = "\r\n"
-					}
+			sep := eol
+			if e.OldLine > 0 && !e.OldEOF {
+				sep = "\n"
+				if strings.HasSuffix(old[e.offset], "\r\n") {
+					sep = "\r\n"
 				}
+			}
+			if !e.NewEOF {
 				line = body(line) + sep
 			}
-			write(line)
+			write(line, sep)
 		}
 	}
 	for _, line := range old[cursor:] {
-		write(line)
+		write(line, eol)
 	}
 	if len(chosen) > 0 || bytes.Equal(out.Bytes(), data.before) {
 		return nil, errSelection
@@ -256,7 +368,7 @@ func applyLines(data contents, edits []Edit, ids []string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// A client can only choose coordinates. Recompute them against the verified
+// A client can only choose edit IDs. Recompute them against the verified
 // inputs and snapshot the merged result, never unselected test contents.
 func (g repository) prepareLines(ctx context.Context, files []Change, blobs []contents) error {
 	var size int64

@@ -61,13 +61,13 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         updateHidden();
     }
     function fileRequest(f) {
-        return vm.lines[f.path] ? angular.extend({}, f, {lines: vm.lines[f.path]}) : f;
+        return vm.lines[f.path] ? angular.extend({}, f, {lines: Array.from(vm.lines[f.path])}) : f;
     }
     function syncChecks(f) {
         if (vm.preview !== f) { return; }
-        var selected = new Set(vm.lines[f.path]);
-        vm.edits.forEach(function (edit) { edit.checked = !!vm.picks[f.path] || selected.has(edit.id); });
-        vm.proposed = '';
+        var selected = vm.lines[f.path];
+        vm.edits.forEach(function (edit) { edit.checked = !!vm.picks[f.path] || !!(selected && selected.has(edit.id)); });
+        vm.proposal = null;
     }
     vm.whole = function (f, value) {
         vm.confirm = '';
@@ -76,21 +76,31 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         updateChoice(f);
         syncChecks(f);
     };
-    vm.toggleLine = function () {
+    vm.toggleLine = function (edit) {
         vm.confirm = '';
         var path = vm.preview.path;
+        var selected = vm.lines[path] || new Set();
+        // Only expand a whole-file selection on the first deselection.
+        if (vm.picks[path]) {
+            vm.edits.forEach(function (row) { selected.add(row.id); });
+        }
         vm.picks[path] = false;
-        var selected = vm.edits.filter(function (e) { return e.checked; }).map(function (e) { return e.id; });
-        if (selected.length) { vm.lines[path] = selected; }
+        if (edit.checked) { selected.add(edit.id); }
+        else { selected.delete(edit.id); }
+        if (selected.size) { vm.lines[path] = selected; }
         else { delete vm.lines[path]; }
         updateChoice(vm.preview);
-        vm.proposed = '';
+        vm.proposal = null;
     };
     vm.previewSelection = function () {
-        if (vm.tab === 'history') {
-            return historyCall('preview', restoreArgs(), function (data) { vm.proposed = data.diff; });
+        vm.proposal = null;
+        function display(data) {
+            vm.proposal = {file: data.file, diff: data.diff || ''};
         }
-        call('preview', {files: [fileRequest(vm.preview)]}, function (data) { vm.proposed = data.diff; });
+        if (vm.tab === 'history') {
+            return historyCall('preview', restoreArgs(), display);
+        }
+        call('preview', {files: [fileRequest(vm.preview)]}, display);
     };
     vm.sizeLabel = function () {
         var n = vm.selectedBytes;
@@ -108,7 +118,8 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         vm.search = '';
         vm.preview = null;
         vm.edits = [];
-        vm.diff = vm.proposed = vm.confirm = '';
+        vm.proposal = null;
+        vm.diff = vm.confirm = '';
         vm.limit = 100;
         updatePage();
     }
@@ -133,6 +144,11 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
             vm.error = $translate.instant(parts.shift()) + (parts.length ? ': ' + parts.join(': ') : '');
             vm.confirm = '';
             vm.deletes = false;
+            if (action === 'restore' && (err.status <= 0 || err.status >= 500)) {
+                resetFiles();
+                vm.snapshot = vm.archive = null;
+                vm.message = 'Check the test file and refresh backup history before restoring again.';
+            }
             if (action === 'publish' || action === 'recover') {
                 // A failed request can still have triggered rollback or left
                 // a recovery journal. Reload state without retrying the write.
@@ -152,7 +168,7 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
     vm.switchTab = function (tab) {
         if (vm.tab === 'history' || tab === 'history') { resetFiles(); }
         vm.tab = tab;
-        vm.item = vm.preview = null;
+        vm.item = vm.preview = vm.proposal = null;
         vm.form = {};
         vm.confirm = vm.comment = '';
         vm.deletes = false;
@@ -188,7 +204,7 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         vm.configCount = (item.files || []).filter(vm.configFile).length;
     };
     vm.inspect = function (f) {
-        vm.preview = null;
+        vm.preview = vm.proposal = null;
         if (vm.tab === 'history') {
             vm.confirm = '';
             vm.lines = Object.create(null);
@@ -233,7 +249,7 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
     };
     function restoreArgs() {
         var f = vm.preview;
-        return {commit: vm.snapshot.commit, path: f.path, before: f.before, lines: vm.lines[f.path],
+        return {commit: vm.snapshot.commit, path: f.path, before: f.before, lines: vm.lines[f.path] && Array.from(vm.lines[f.path]),
             whole: !!vm.picks[f.path], confirm: vm.confirm};
     }
     vm.restore = function () {
@@ -283,19 +299,22 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
 // Content comes from synced files. Only create text nodes, never parse HTML.
 angular.module('syncthing.core').directive('starlitDiff', function () {
     return function (scope, element, attrs) {
-        var text = scope.$eval(attrs.starlitDiff);
-        var lines = text.split('\n');
-        if (lines.length > 3000) { element.text(text); return; }
-        var group, last;
-        lines.forEach(function (line) {
-            var style = {'+': 'plus', '-': 'minus', '@': 'hunk'}[line[0]] || '';
-            if (style !== last) {
-                group = document.createElement('span');
-                group.className = style;
-                element[0].appendChild(group);
-                last = style;
-            }
-            group.appendChild(document.createTextNode(line + '\n'));
+        scope.$watch(attrs.starlitDiff, function (text) {
+            element.empty();
+            if (!text) { return; }
+            var lines = text.split('\n', 3001);
+            if (lines.length > 3000) { element.text(text); return; }
+            var group, last;
+            lines.forEach(function (line) {
+                var style = {'+': 'plus', '-': 'minus', '@': 'hunk'}[line[0]] || '';
+                if (style !== last) {
+                    group = document.createElement('span');
+                    group.className = style;
+                    element[0].appendChild(group);
+                    last = style;
+                }
+                group.appendChild(document.createTextNode(line + '\n'));
+            });
         });
     };
 });

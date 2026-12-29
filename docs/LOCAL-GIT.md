@@ -2,6 +2,12 @@
 
 [Türkçe kullanım](LOCAL-GIT.tr.md)
 
+**Preview selected changes** shows the resulting file's size, SHA-256 and available diff. The full comparison still shows the entire source file. Selecting all removals from a file absent on test deletes the release copy and requires deletion approval. Open a fresh comparison after an upgrade. Line selections belong to a specific path, input pair and, for restores, backup commit. Existing PRs keep their saved contents.
+
+When a moved setting such as `set locale` or `sv_maxclients` would appear more often than in either file, select its removal and addition together. Commands that affect different principals or resources may appear on separate rows. Review the result because the picker does not interpret the server configuration. Text containing lone carriage returns only supports whole-file selection.
+
+Creating a missing file uses a hard link to the complete temporary file to avoid overwriting a concurrent creation. If the filesystem or permissions prevent hard links, Starlit stops the creation or deletion. This also applies to recovery. Keep other writers out of the destination during a release. Existing file replacement and removal still involve a short interval between the final check and the filesystem operation.
+
 In a changed `.cfg` block, Starlit matches settings by key. Unmatched, repeated or reordered rows may appear as separate removals and additions. To rename a setting, select both the removal and the addition. Filtering preserves your selections. Use **Show all selections** to review hidden files. Opening a PR displays its complete file list.
 
 Only one publish, interrupted release recovery or restore to test can run at a time. Compare again if folder settings change.
@@ -11,6 +17,8 @@ Before recovery, keep the release folder paused and check that the original reci
 If the folder editor reports conflicting ignore rules, copy your edits before reopening the folder. Merge them with the latest rules. If exclusions change while a backup is being prepared, save a fresh backup after checking the rules.
 
 ## Automatic backups without a pull request
+
+Starlit checks the Git object size before loading it and verifies the current file's backup before replacement. Once the file has been written, Starlit allows up to 90 seconds for the new backup and verification even if the browser disconnects. If the result is uncertain, check the test file and refresh history before repeating the operation.
 
 For an enabled backup, retry delays start at five seconds and double up to one minute. A retry checks the entire folder, even without a new edit. Refresh the backup panel to see the last successful check and scheduled retry. Intermediate versions overwritten during an outage cannot be recovered. Resuming a folder or detecting a gap in the event stream also schedules a full check.
 

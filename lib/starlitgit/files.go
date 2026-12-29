@@ -319,17 +319,28 @@ func (f folder) replace(path, expected, digest string, data []byte, mode os.File
 		return stale(path)
 	}
 	name := filepath.FromSlash(path)
+	dir := filepath.Dir(name)
+	tmp := filepath.Join(dir, fs.UnixTempPrefix+rand.Text()+".tmp")
 	if digest == "" {
+		// Recovery of a deletion must be able to recreate the path without
+		// replacing another writer's file. Check support before removing it.
+		if err = f.root.Link(name, tmp); err != nil {
+			return fmt.Errorf("Cannot safely recreate this file on the destination filesystem: %s", path)
+		}
+		if err = f.root.Remove(tmp); err != nil {
+			return err
+		}
+		if _, current, _, e := f.read(path, maxBatch, false); e != nil || current != expected {
+			return stale(path)
+		}
 		return f.root.Remove(name)
 	}
 	if sum(data) != digest {
 		return errors.New("Incorrect snapshot content")
 	}
-	dir := filepath.Dir(name)
 	if err = f.root.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
-	tmp := filepath.Join(dir, fs.UnixTempPrefix+rand.Text()+".tmp")
 	file, err := f.root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
@@ -354,6 +365,16 @@ func (f folder) replace(path, expected, digest string, data []byte, mode os.File
 	}
 	if actual != expected {
 		return stale(path)
+	}
+	if expected == "" {
+		// Rename can overwrite a concurrent creation after the last check.
+		// Link publishes the complete staged file only if the name is free.
+		if err := f.root.Link(tmp, name); errors.Is(err, os.ErrExist) {
+			return stale(path)
+		} else if err != nil {
+			return fmt.Errorf("Cannot safely recreate this file on the destination filesystem: %s", path)
+		}
+		return nil
 	}
 	return f.root.Rename(tmp, name)
 }

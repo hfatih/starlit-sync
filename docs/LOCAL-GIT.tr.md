@@ -6,6 +6,8 @@ Test sunucusunda değişen satırları veya dosyaları seç, incele ve onayladı
 
 ## PR açmadan otomatik Git yedekleri
 
+Starlit, Git’ten okuyacağı dosyanın boyutunu belleğe almadan önce kontrol eder. Mevcut dosyanın Git kopyasını doğruladıktan sonra geri yükler. Yazma tamamlandıktan sonra tarayıcı kapansa bile yeni yedeği oluşturmak ve doğrulamak için 90 saniyeye kadar çalışabilir. Bağlantı koparsa aynı işlemi tekrarlamadan önce test dosyasını kontrol et ve geçmişi yenile.
+
 Etkin bir yedekleme başarısız olduğunda Starlit bekleme süresini 5 saniyeden başlayarak her hatada iki katına çıkarır. Üst sınır 60 saniyedir. Sıradaki taramada klasörün tamamını kontrol eder. Disk yeniden bağlandığında dosyayı tekrar düzenlemen gerekmez. Yedek ekranını yenileyerek son başarılı kontrolü ve planlanan yeniden deneme saatini görebilirsin. Kesinti sırasında aynı dosyanın üzerine yazılan ara sürümler geri getirilemez.
 
 1. Yedekleme bilgisayarında `git --version` çalışmalı. Windows’ta `K:\FivemYedek` erişilebilir ve yazılabilir olmalı. Starlit başka bir sürücüye geçmez. Arşiv yolu **Yedek konumu** altında görünür.
@@ -33,6 +35,12 @@ Geri yüklemeden önce Starlit mevcut dosyayı Git’e kaydeder ve doğrular. Ö
 5. Karşı tarafta [dosya sürümlemeyi](https://docs.syncthing.net/users/versioning.html) etkinleştirmek, uzaktan gelen değişikliklerin yerini aldığı dosyaları ayrıca koruyabilir. Bu işlem bağımsız yedeklerin yerini tutmaz.
 
 ## Örnek aktarım
+
+**Seçilen değişiklikleri önizle** ile oluşacak dosyanın boyutunu, SHA-256 değerini ve varsa satır farkını görürsün. **Tam fark** kaynak dosyanın tümünü gösterir. Testte silinmiş bir dosyanın tüm satırlarını kaldırırsan gönderim kopyası da silinir. Bunun için ayrıca silme onayı gerekir. Satır seçimi dosya yoluna, iki sürümün içeriğine ve geri yüklemede seçilen Git kaydına bağlıdır. Güncellemeden sonra açık karşılaştırmayı yenile. Önceden açılmış PR’lerin kayıtlı içeriği korunur.
+
+Yeri değişen `set locale` veya `sv_maxclients` gibi bir ayar iki dosyadakinden de fazla tekrarlanacaksa eski satırın silinmesini ve yenisinin eklenmesini birlikte seç. Farklı izinleri veya kaynakları etkileyen komutlar ayrı satırlarda görünebilir. Starlit sunucunun ayarları nasıl yorumlayacağını denetlemez. Tek başına CR karakteri içeren metinlerde yalnızca dosyanın tamamını seçebilirsin.
+
+Starlit, eksik bir dosyayı oluştururken başka bir programın aynı anda oluşturduğu dosyanın üzerine yazmamak için geçici dosyaya sabit bağlantı kurar. Dosya sistemi veya izinler sabit bağlantıya izin vermiyorsa oluşturma ve silme işlemi durur. Bu sınır kurtarmada da geçerlidir. Mevcut dosyalarda son kontrol ile değiştirme veya silme arasında kısa bir süre kalır. Gönderim sırasında hedefe başka bir programla yazma.
 
 Bir `.cfg` değişiklik bloğunda Starlit önce ayar adlarını karşılaştırır. Eşleşmeyen, tekrarlanan veya sırası değişen satırlar ayrı ekleme ve silme olarak görünebilir. Bir ayarın adını değiştirirken eski satırın silinmesini ve yenisinin eklenmesini birlikte seç. Arama, seçimlerini kaldırmaz. Görünmeyen seçimler için **Tüm seçimleri göster** bölümünü aç. PR açıldığında tüm dosyalar filtre uygulanmadan gösterilir.
 

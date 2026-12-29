@@ -3,9 +3,11 @@ package starlitgit
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -184,7 +186,7 @@ func (a *archive) list(ctx context.Context, q HistoryRequest, res *HistoryReply)
 		if !f.allowed(q.Path) {
 			return errors.New("Invalid or excluded selection")
 		}
-		args = append(args, "--diff-filter=AM", "--", q.Path)
+		args = append(args, "--no-renames", "--diff-filter=AM", "--", q.Path)
 	}
 	out, err := a.run(ctx, nil, args...)
 	if err != nil {
@@ -218,19 +220,12 @@ func (a *archive) list(ctx context.Context, q HistoryRequest, res *HistoryReply)
 
 func (h *History) restore(ctx context.Context, a *archive, f folder, q HistoryRequest) (HistoryReply, error) {
 	var res HistoryReply
-	old, before, n, err := f.read(q.Path, maxBatch, true)
+	copyRequired := filepath.VolumeName(a.path) != "" && overlaps(a.path, "C:\\FivemRP")
+	keep := q.Action == "preview" || !q.Whole || copyRequired
+	old, before, n, err := f.read(q.Path, maxBatch, keep)
 	if err != nil {
 		return res, err
 	}
-	saved, err := a.run(ctx, nil, "cat-file", "blob", q.Commit+":"+q.Path)
-	if err != nil || len(saved) > maxBatch {
-		return res, errors.New("Unknown backup file")
-	}
-	oid, err := a.run(ctx, nil, "rev-parse", "--verify", q.Commit+":"+q.Path)
-	if err != nil || !sameBlob(saved, strings.TrimSpace(string(oid))) {
-		return res, errors.New("Git snapshot does not match the reviewed file")
-	}
-	data := contents{old, saved}
 	if q.Action == "restore" || q.Lines != nil {
 		if before != q.Before {
 			return res, stale(q.Path)
@@ -239,8 +234,13 @@ func (h *History) restore(ctx context.Context, a *archive, f folder, q HistoryRe
 			return res, errSelection
 		}
 	}
+	saved, err := a.backupFile(ctx, q.Commit, q.Path)
+	if err != nil {
+		return res, err
+	}
+	data := contents{old, saved}
 	if !q.Whole {
-		edits, e := a.edits(ctx, data, q.Path)
+		edits, e := a.edits(ctx, data, q.Commit+":"+q.Path)
 		if e != nil {
 			return res, e
 		}
@@ -281,21 +281,13 @@ func (h *History) restore(ctx context.Context, a *archive, f folder, q HistoryRe
 		mode = info.Mode().Perm()
 	}
 	// A save made since the last automatic snapshot must itself be recoverable.
-	if err = h.capture(ctx, a, map[string]bool{q.Path: true}, "Before restore"); err != nil {
-		if enabled, _ := a.enabled(); enabled && ctx.Err() == nil {
-			h.recordFailure(a, err)
-		}
+	if err = h.captureRestore(ctx, a, q.Path, "Before restore", before, n); err != nil {
 		return res, err
 	}
-	if before != "" {
-		if _, err = a.read(ctx, historyRef, q.Path, before); err != nil {
+	if before != "" && copyRequired {
+		res.SafetyCopy, err = h.verifiedCopy(q.Path, old, before)
+		if err != nil {
 			return res, err
-		}
-		if overlaps(a.path, "C:\\FivemRP") && filepath.VolumeName(a.path) != "" {
-			res.SafetyCopy, err = h.verifiedCopy(q.Path, old, before)
-			if err != nil {
-				return res, err
-			}
 		}
 	}
 	// The pre-restore snapshot can take time. Re-open to recheck the folder
@@ -305,6 +297,13 @@ func (h *History) restore(ctx context.Context, a *archive, f folder, q HistoryRe
 		return res, err
 	}
 	defer target.root.Close()
+	initialRoot, err := f.root.Stat(".")
+	if err != nil {
+		return res, err
+	}
+	if currentRoot, err := target.root.Stat("."); err != nil || !os.SameFile(initialRoot, currentRoot) {
+		return res, errors.New("Folder path changed")
+	}
 	if !target.allowed(q.Path) {
 		return res, errors.New("Invalid or excluded selection")
 	}
@@ -317,13 +316,27 @@ func (h *History) restore(ctx context.Context, a *archive, f folder, q HistoryRe
 	if _, digest, _, e := target.read(q.Path, maxBatch, false); e != nil || digest != after {
 		return res, stale(q.Path)
 	}
-	if err = h.capture(ctx, a, map[string]bool{q.Path: true}, "Restored version"); err != nil {
+	// The write has committed. A disconnected browser must not cancel the
+	// checkpoint, and a concurrent editor's version must not pass as ours.
+	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
+	defer cancel()
+	if err = h.captureRestore(finish, a, q.Path, "Restored version", after, res.File.Size); err != nil {
 		res.Problem = "Test file restored. Saving the new backup failed."
+	}
+	return res, nil
+}
+
+func (h *History) captureRestore(ctx context.Context, a *archive, path, title, digest string, size int64) error {
+	err := h.capture(ctx, a, map[string]bool{path: true}, title)
+	if err == nil && digest != "" {
+		err = a.verifyBackup(ctx, path, digest, size)
+	}
+	if err != nil && !errors.Is(ctx.Err(), context.Canceled) {
 		if enabled, _ := a.enabled(); enabled {
 			h.recordFailure(a, err)
 		}
 	}
-	return res, nil
+	return err
 }
 
 func (h *History) verifiedCopy(path string, data []byte, digest string) (string, error) {
@@ -335,8 +348,14 @@ func (h *History) verifiedCopy(path string, data []byte, digest string) (string,
 	if err = os.WriteFile(name, data, 0600); err != nil {
 		return "", err
 	}
-	check, err := os.ReadFile(name)
-	if err != nil || sum(check) != digest {
+	check, err := os.Open(name)
+	if err != nil {
+		return "", err
+	}
+	defer check.Close()
+	hash := sha256.New()
+	n, err := io.Copy(hash, io.LimitReader(check, int64(len(data))+1))
+	if err != nil || n != int64(len(data)) || hex.EncodeToString(hash.Sum(nil)) != digest {
 		return "", fmt.Errorf("Backup verification failed: %s", name)
 	}
 	return name, nil
