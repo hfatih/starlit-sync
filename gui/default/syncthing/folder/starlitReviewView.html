@@ -46,6 +46,7 @@
               </div>
               <p ng-if="!git.archive.enabled" class="help-block" translate>Includes secrets in test files. Ignored paths, links and files over 64 MiB are excluded. Stopping keeps past versions.</p>
               <p ng-if="git.archive.problem" class="alert alert-warning" ng-bind="git.archive.problem | translate"></p>
+              <p ng-if="git.archive.enabled && git.archive.retryAt"><span translate>Scheduled backup retry</span> · {{git.archive.retryAt | date:'dd.MM.yyyy HH:mm:ss'}}</p>
               <p ng-if="git.archive.skipped" class="alert alert-warning">{{git.archive.skipped}} <span translate>files skipped due to size or type</span></p>
               <details><summary><span translate>Backup location</span><span ng-if="git.archive.checked"> · <span translate>Last check</span> {{git.archive.checked | date:'dd.MM.yyyy HH:mm:ss'}}</span></summary>
                 <code ng-bind="git.archive.location"></code>

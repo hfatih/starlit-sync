@@ -12,6 +12,10 @@ If the folder editor reports conflicting ignore rules, copy your edits before re
 
 ## Automatic backups without a pull request
 
+For an enabled backup, retry delays start at five seconds and double up to one minute. A retry checks the entire folder, even without a new edit. Refresh the backup panel to see the last successful check and scheduled retry. Intermediate versions overwritten during an outage cannot be recovered. Resuming a folder or detecting a gap in the event stream also schedules a full check.
+
+Starlit checks recovery journals before starting synchronization. A recognized interrupted release keeps its destination paused until recovery completes. Older journals may need access to both original paths. Keep the review board and Git archive together. Never remove a pending journal to resume a folder. This safeguard cannot control other programs sharing the same directory.
+
 1. Ensure Git is on the review machine's PATH. On Windows, make sure `K:\FivemYedek` exists and is writable. There is no drive fallback.
 2. Choose a two-way or receive-only test folder in **Local Git**. Open **Git backups → Enable and save first backup**. No release folder or PR is required. Enable each folder separately.
 3. The engine groups Syncthing index notifications every two seconds and rescans on startup and every five minutes. Keep Starlit running. The browser can be closed. Rapid edits may share one snapshot. Use **Back up now** before important changes. Identical contents do not add a revision. Refresh to load recent versions.

@@ -133,6 +133,20 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
             vm.error = $translate.instant(parts.shift()) + (parts.length ? ': ' + parts.join(': ') : '');
             vm.confirm = '';
             vm.deletes = false;
+            if (action === 'publish' || action === 'recover') {
+                // A failed request can still have triggered rollback or left
+                // a recovery journal. Reload state without retrying the write.
+                resetFiles();
+                vm.switchTab('reviews');
+                return $http.post(urlbase + '/starlit/review', {action: 'list', test: request.test, live: request.live}).then(function (res) {
+                    setBoard(res.data);
+                    var item = res.data.items[request.id - 1];
+                    if (!res.data.pending && item) { vm.show(item); }
+                }, function () {
+                    setBoard({items: []});
+                    vm.message = 'Refresh to check release status before trying again.';
+                });
+            }
         }).finally(function () { vm.busy = false; });
     }
     vm.switchTab = function (tab) {
@@ -183,7 +197,7 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
                 displayPreview(data.file, data);
             });
         }
-        var args = vm.item ? {id: vm.item.id, path: f.path} : {files: [f]};
+        var args = vm.item ? {id: vm.item.id, commit: vm.item.commit, path: f.path} : {files: [f]};
         call('preview', args, function (data) { displayPreview(f, data); });
     };
     function displayPreview(f, data) {
@@ -239,8 +253,9 @@ angular.module('syncthing.core').controller('StarlitReviewController', function 
         });
     };
     vm.act = function (action) {
-        var id = vm.item ? vm.item.id : vm.board.pending.id;
-        call(action, {id: id, note: vm.comment || '', confirm: vm.confirm || '', deletes: !!vm.deletes}, function (data) {
+        var id = action === 'recover' ? vm.board.pending.id : vm.item.id;
+        var commit = action === 'recover' ? vm.board.pending.next : vm.item.commit;
+        call(action, {id: id, commit: commit, note: vm.comment || '', confirm: vm.confirm || '', deletes: !!vm.deletes}, function (data) {
             if (action === 'publish' || action === 'recover') { resetFiles(); }
             vm.show(data.items[action === 'rollback' ? data.items.length - 1 : id - 1]);
             if (action === 'publish') { vm.message = 'Saved in the release folder. Check device sync status for delivery.'; }

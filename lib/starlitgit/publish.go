@@ -97,7 +97,12 @@ func (p *project) check(item *Review, v pair) ([]os.FileMode, error) {
 	return modes, nil
 }
 
-func (p *project) publish(ctx context.Context, item *Review) (string, error) {
+func (p *project) releaseHead(ctx context.Context) (string, error) {
+	current, err := p.repo.run(ctx, nil, "for-each-ref", "--format=%(objectname)", "refs/heads/live")
+	return strings.TrimSpace(string(current)), err
+}
+
+func (p *project) publish(ctx context.Context, item *Review, ready func(string) error) (string, error) {
 	v, err := p.open()
 	if err != nil {
 		return "", err
@@ -109,6 +114,26 @@ func (p *project) publish(ctx context.Context, item *Review) (string, error) {
 	}
 	data, err := p.blobs(ctx, item)
 	if err != nil {
+		return "", err
+	}
+	// Detect divergence before writing files, not only at the final CAS.
+	head, err := p.releaseHead(ctx)
+	if err != nil {
+		return "", err
+	}
+	if head != p.Head {
+		return "", errors.New("Release history and the review board do not match")
+	}
+	// Reading a large PR can take time. Check the current sync state before
+	// creating the release ref and pausing the destination.
+	if ready != nil {
+		for _, id := range []string{p.from.ID, p.to.ID} {
+			if err = ready(id); err != nil {
+				return "", err
+			}
+		}
+	}
+	if err = ctx.Err(); err != nil {
 		return "", err
 	}
 	next, err := p.repo.snapshot(ctx, item, data, p.Head, true)
@@ -145,7 +170,7 @@ func (p *project) apply(ctx context.Context, item *Review, data []contents, next
 	if err != nil {
 		return err
 	}
-	p.Pending = &Journal{ID: item.ID, Modes: modes, Next: next}
+	p.Pending = &Journal{Test: p.from.ID, Live: p.to.ID, ID: item.ID, Modes: modes, Next: next}
 	if err = p.save(); err != nil {
 		p.Pending = nil
 		return err
@@ -221,6 +246,9 @@ func (p *project) recover(ctx context.Context) error {
 }
 
 func (p *project) restore(ctx context.Context) error {
+	if (p.Pending.Test != "" && p.Pending.Test != p.from.ID) || (p.Pending.Live != "" && p.Pending.Live != p.to.ID) {
+		return errors.New("Release folder configuration changed")
+	}
 	item := p.get(p.Pending.ID)
 	if item == nil || item.State != "approved" || p.Pending.Next == "" || len(p.Pending.Modes) != len(item.Files) {
 		return errors.New("Incomplete recovery journal")
@@ -229,11 +257,10 @@ func (p *project) restore(ctx context.Context) error {
 		return errors.New("Restore the original release devices before recovery")
 	}
 	// A crash may have advanced the branch before the board was saved.
-	current, err := p.repo.run(ctx, nil, "for-each-ref", "--format=%(objectname)", "refs/heads/live")
+	head, err := p.releaseHead(ctx)
 	if err != nil {
 		return err
 	}
-	head := strings.TrimSpace(string(current))
 	if head != p.Head && head != p.Pending.Next {
 		return errors.New("Release history changed. Keep the release folder paused.")
 	}

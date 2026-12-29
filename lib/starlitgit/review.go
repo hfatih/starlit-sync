@@ -25,6 +25,7 @@ type Request struct {
 	Live    string   `json:"live"`
 	Prefix  string   `json:"prefix"`
 	ID      int      `json:"id"`
+	Commit  string   `json:"commit"`
 	Title   string   `json:"title"`
 	Note    string   `json:"note"`
 	Issue   int      `json:"issue"`
@@ -58,6 +59,8 @@ func (p *Review) record(action, note string) {
 }
 
 type Journal struct {
+	Test  string        `json:"test,omitempty"`
+	Live  string        `json:"live,omitempty"`
 	Next  string        `json:"next"`
 	ID    int           `json:"id"`
 	Modes []os.FileMode `json:"modes"`
@@ -78,10 +81,11 @@ type Reply struct {
 }
 
 type Service struct {
-	mu     sync.Mutex
-	Data   string
-	Config config.Wrapper
-	Ready  func(string) error
+	mu      sync.Mutex
+	History *History
+	Data    string
+	Config  config.Wrapper
+	Ready   func(string) error
 }
 
 func recipients(f config.FolderConfiguration) []string {
@@ -94,6 +98,7 @@ func recipients(f config.FolderConfiguration) []string {
 }
 
 type project struct {
+	holds          *releaseHolds
 	repo           repository
 	file           string
 	cfg            config.Wrapper
@@ -139,7 +144,7 @@ func (s *Service) project(q Request) (*project, error) {
 	if overlaps(a, b) {
 		return nil, errors.New("Test and release folders must not overlap")
 	}
-	key := sum([]byte(strings.Join([]string{q.Test, a, q.Live, b}, "\x00")))
+	key := reviewKey(q.Test, a, q.Live, b)
 	home := filepath.Join(data, "starlit-reviews")
 	if info, e := os.Lstat(home); e == nil && !info.IsDir() {
 		return nil, errors.New("Invalid Git storage directory")
@@ -160,18 +165,27 @@ func (s *Service) project(q Request) (*project, error) {
 	if err != nil {
 		return nil, errors.New("Git is required on this device. Install Git and restart Starlit Sync.")
 	}
-	dir := filepath.Join(home, key[:32])
+	dir := filepath.Join(home, key)
 	p := &project{repo: repository{filepath.Join(dir, "archive.git"), binary}, file: filepath.Join(dir, "reviews.json"), cfg: s.Config, from: from, to: to, source: a, target: b, Board: &Board{Items: []*Review{}}}
+	if s.History != nil {
+		p.holds = &s.History.holds
+	}
 	for _, name := range []string{dir, p.repo.dir} {
 		if info, e := os.Lstat(name); e == nil && !info.IsDir() {
 			return nil, errors.New("Invalid local archive")
 		}
+	}
+	if info, e := os.Lstat(p.file); e == nil && !info.Mode().IsRegular() {
+		return nil, errors.New("Invalid local archive")
 	}
 	raw, err := os.ReadFile(p.file)
 	if err == nil {
 		err = json.Unmarshal(raw, p.Board)
 	} else if errors.Is(err, os.ErrNotExist) {
 		err = nil
+	}
+	if err == nil && p.Pending == nil && p.holds != nil && p.holds.held(key) {
+		return nil, errors.New("Recovery journal is unavailable. Keep the release folder paused.")
 	}
 	return p, err
 }
@@ -189,7 +203,17 @@ func (p *project) save() error {
 		f.Close()
 		return err
 	}
-	return f.Close()
+	if err = f.Close(); err != nil {
+		return err
+	}
+	if p.holds != nil {
+		var pair heldPair
+		if p.Pending != nil {
+			pair = heldPair{p.from.ID, p.to.ID}
+		}
+		p.holds.set(filepath.Base(filepath.Dir(p.file)), pair)
+	}
+	return nil
 }
 
 func (p *project) get(id int) *Review {
@@ -235,7 +259,21 @@ func (s *Service) Run(ctx context.Context, q Request) (Reply, error) {
 	if p.Pending != nil && q.Action != "recover" {
 		return res, errors.New("Recover the interrupted release first")
 	}
-	if err = p.repo.init(ctx); err != nil {
+	item := p.get(q.ID)
+	if q.Commit != "" {
+		if q.Action == "recover" {
+			if p.Pending == nil || q.Commit != p.Pending.Next {
+				return res, errors.New("Review changed. Refresh and inspect it again.")
+			}
+		} else if item == nil || item.Commit != q.Commit {
+			return res, errors.New("Review changed. Refresh and inspect it again.")
+		}
+	}
+	if p.Head != "" || p.Pending != nil || slices.ContainsFunc(p.Items, func(i *Review) bool { return i != nil && i.Commit != "" }) {
+		if info, e := os.Lstat(filepath.Join(p.repo.dir, "HEAD")); e != nil || !info.Mode().IsRegular() {
+			return res, errors.New("Review archive is unavailable")
+		}
+	} else if err = p.repo.init(ctx); err != nil {
 		return res, err
 	}
 	if q.Action == "recover" {
@@ -244,7 +282,6 @@ func (s *Service) Run(ctx context.Context, q Request) (Reply, error) {
 		}
 		return res, p.recover(ctx)
 	}
-	item := p.get(q.ID)
 	switch q.Action {
 	case "issue", "create", "rollback":
 		err = p.create(ctx, q, item)
@@ -295,14 +332,7 @@ func (s *Service) Run(ctx context.Context, q Request) (Reply, error) {
 				return res, errors.New("Confirm deletions explicitly")
 			}
 		}
-		if s.Ready != nil {
-			for _, id := range []string{q.Test, q.Live} {
-				if err = s.Ready(id); err != nil {
-					return res, err
-				}
-			}
-		}
-		res.Warning, err = p.publish(ctx, item)
+		res.Warning, err = p.publish(ctx, item, s.Ready)
 	default:
 		err = errors.New("Unknown review action")
 	}

@@ -69,8 +69,17 @@ func (h *History) Run(ctx context.Context, q HistoryRequest) (HistoryReply, erro
 			return res, err
 		}
 		res.Enabled = false
+		delete(h.retries, a.cfg.ID)
+		status := h.status[a.key]
+		status.Problem = ""
+		status.RetryAt = time.Time{}
+		h.status[a.key] = status
 	}
+	res.backupStatus = h.status[a.key]
 	if err = h.prepare(a); err != nil {
+		if q.Action == "save" && res.Enabled {
+			h.recordFailure(a, err)
+		}
 		if q.Action == "history" || q.Action == "disable" {
 			res.Problem = err.Error()
 			return res, nil
@@ -106,6 +115,9 @@ func (h *History) Run(ctx context.Context, q HistoryRequest) (HistoryReply, erro
 			return res, errors.New("Enable automatic backups first")
 		}
 		if err = h.capture(ctx, a, nil, "Manual backup"); err != nil {
+			if ctx.Err() == nil {
+				h.recordFailure(a, err)
+			}
 			return res, err
 		}
 	case "history", "enable", "disable":
@@ -270,6 +282,9 @@ func (h *History) restore(ctx context.Context, a *archive, f folder, q HistoryRe
 	}
 	// A save made since the last automatic snapshot must itself be recoverable.
 	if err = h.capture(ctx, a, map[string]bool{q.Path: true}, "Before restore"); err != nil {
+		if enabled, _ := a.enabled(); enabled && ctx.Err() == nil {
+			h.recordFailure(a, err)
+		}
 		return res, err
 	}
 	if before != "" {
@@ -304,7 +319,9 @@ func (h *History) restore(ctx context.Context, a *archive, f folder, q HistoryRe
 	}
 	if err = h.capture(ctx, a, map[string]bool{q.Path: true}, "Restored version"); err != nil {
 		res.Problem = "Test file restored. Saving the new backup failed."
-		h.status[a.key] = backupStatus{Problem: err.Error()}
+		if enabled, _ := a.enabled(); enabled {
+			h.recordFailure(a, err)
+		}
 	}
 	return res, nil
 }

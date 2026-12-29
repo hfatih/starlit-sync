@@ -28,10 +28,18 @@ type History struct {
 	data, root string
 	mu         sync.Mutex
 	status     map[string]backupStatus
+	retries    map[string]backupRetry
+	holds      releaseHolds
+}
+
+type backupRetry struct {
+	due   time.Time
+	delay time.Duration
 }
 
 type backupStatus struct {
 	Checked time.Time `json:"checked,omitzero"`
+	RetryAt time.Time `json:"retryAt,omitzero"`
 	Problem string    `json:"problem,omitempty"`
 	Skipped int       `json:"skipped,omitempty"`
 }
@@ -47,7 +55,8 @@ func NewHistory(data string, cfg config.Wrapper, logger events.Logger) *History 
 	if runtime.GOOS == "windows" {
 		root = "K:\\FivemYedek"
 	}
-	return &History{cfg: cfg, events: logger, data: data, root: root, status: make(map[string]backupStatus)}
+	return &History{cfg: cfg, events: logger, data: data, root: root,
+		status: make(map[string]backupStatus), retries: make(map[string]backupRetry)}
 }
 
 func (h *History) archive(id string) (*archive, error) {
@@ -147,7 +156,7 @@ func (h *History) checkLayout(a *archive) error {
 // Coalesce Syncthing index updates. Reconcile on startup and periodically as
 // well, since notifications can be missed during restarts or long imports.
 func (h *History) Serve(ctx context.Context) error {
-	sub := h.events.Subscribe(events.LocalIndexUpdated)
+	sub := h.events.Subscribe(events.LocalIndexUpdated | events.FolderResumed)
 	defer sub.Unsubscribe()
 	pulse := time.NewTicker(2 * time.Second)
 	defer pulse.Stop()
@@ -171,6 +180,7 @@ func (h *History) Serve(ctx context.Context) error {
 	}()
 	pending := make(map[string]map[string]bool)
 	fullPending := false
+	lastEvent := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -179,9 +189,26 @@ func (h *History) Serve(ctx context.Context) error {
 			if !ok {
 				return nil
 			}
+			// The logger advances the subscription counter even for dropped
+			// notifications. A gap may concern any folder, not just this one.
+			if ev.SubscriptionID > 0 && ev.SubscriptionID != lastEvent+1 {
+				fullPending = true
+				pending = nil
+			}
+			lastEvent = ev.SubscriptionID
+			if fullPending {
+				continue
+			}
+			if ev.Type == events.FolderResumed {
+				info, _ := ev.Data.(map[string]string)
+				if id := info["id"]; id != "" {
+					pending[id] = map[string]bool{".": true}
+				}
+				continue
+			}
 			d, _ := ev.Data.(map[string]any)
 			id, _ := d["folder"].(string)
-			if id == "" || fullPending || pending[id]["."] {
+			if id == "" || pending[id]["."] {
 				continue
 			}
 			if pending[id] == nil {
@@ -200,13 +227,10 @@ func (h *History) Serve(ctx context.Context) error {
 			}
 			continue
 		case <-pulse.C:
-			// Dispatch changes collected since the previous pulse.
+			// Also let the worker retry a failed backup without a new edit.
 		case <-full.C:
 			fullPending = true
 			pending = nil
-		}
-		if !fullPending && len(pending) == 0 {
-			continue
 		}
 		select {
 		case batches <- pending:
@@ -222,34 +246,62 @@ func (h *History) sweep(ctx context.Context, pending map[string]map[string]bool)
 	ids := maps.Keys(pending)
 	if pending == nil {
 		ids = maps.Keys(h.cfg.Folders())
+	} else {
+		h.mu.Lock()
+		for id, retry := range h.retries {
+			if !time.Now().Before(retry.due) {
+				// Recover the whole folder, including edits during backoff.
+				pending[id] = nil
+			}
+		}
+		h.mu.Unlock()
 	}
 	for id := range ids {
 		if ctx.Err() != nil {
 			return
 		}
 		h.mu.Lock()
-		a, err := h.archive(id)
-		if err == nil && !a.cfg.Paused {
-			enabled, e := a.enabled()
-			if e != nil {
-				slog.Warn("Cannot read Git backup setting", "folder", id, "error", e)
-			}
-			if enabled {
-				paths := pending[id]
-				if paths["."] || paths[".stignore"] || h.status[a.key].Problem != "" {
-					paths = nil
-				}
-				if e = h.prepare(a); e == nil {
-					e = h.capture(ctx, a, paths, "Automatic backup")
-				}
-				if e != nil && ctx.Err() == nil {
-					h.status[a.key] = backupStatus{Problem: e.Error()}
-					slog.Warn("Automatic Git backup failed", "folder", id, "error", e)
-				}
-			}
-		}
+		h.sweepFolder(ctx, id, pending[id])
 		h.mu.Unlock()
 	}
+}
+
+func (h *History) sweepFolder(ctx context.Context, id string, paths map[string]bool) {
+	if time.Now().Before(h.retries[id].due) || ctx.Err() != nil {
+		return
+	}
+	a, err := h.archive(id)
+	if err != nil || a.cfg.Paused {
+		delete(h.retries, id)
+		return
+	}
+	enabled, err := a.enabled()
+	if err == nil && !enabled {
+		delete(h.retries, id)
+		return
+	}
+	if paths["."] || paths[".stignore"] {
+		paths = nil
+	}
+	if err == nil {
+		err = h.prepare(a)
+	}
+	if err == nil {
+		err = h.capture(ctx, a, paths, "Automatic backup")
+	}
+	if err != nil && ctx.Err() == nil {
+		h.recordFailure(a, err)
+		slog.Warn("Automatic Git backup failed", "folder", id, "error", err, "retry", h.retries[id].delay)
+	}
+}
+
+func (h *History) recordFailure(a *archive, err error) {
+	status := h.status[a.key]
+	status.Problem = err.Error()
+	delay := min(time.Minute, max(5*time.Second, 2*h.retries[a.cfg.ID].delay))
+	status.RetryAt = time.Now().UTC().Add(delay)
+	h.retries[a.cfg.ID] = backupRetry{due: status.RetryAt, delay: delay}
+	h.status[a.key] = status
 }
 
 func (h *History) capture(ctx context.Context, a *archive, paths map[string]bool, title string) error {
@@ -261,11 +313,15 @@ func (h *History) capture(ctx context.Context, a *archive, paths map[string]bool
 		return err
 	}
 	defer f.root.Close()
+	if h.status[a.key].Problem != "" {
+		paths = nil
+	}
 	skipped, err := h.checkpoint(ctx, a, f, paths, title, h.status[a.key].Skipped)
 	if err != nil {
 		return err
 	}
 	h.status[a.key] = backupStatus{Checked: time.Now().UTC(), Skipped: skipped}
+	delete(h.retries, a.cfg.ID)
 	return nil
 }
 
@@ -274,7 +330,7 @@ func (h *History) verifyCapture(a *archive, initial folder) error {
 	if !ok || cfg.Paused || !sameFolder(cfg, a.cfg) {
 		return errors.New("Test folder configuration changed")
 	}
-	if err := h.checkLayout(a); err != nil {
+	if err := h.prepare(a); err != nil {
 		return err
 	}
 	current, err := openFolder(cfg, a.path)

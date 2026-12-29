@@ -53,7 +53,7 @@ func (s *service) starlitHistory(ctx context.Context, q starlitgit.HistoryReques
 }
 
 func (s *service) starlitReviewHandler() http.HandlerFunc {
-	reviews := starlitgit.Service{Data: locations.GetBaseDir(locations.DataBaseDir), Config: s.cfg, Ready: s.starlitReady}
+	reviews := starlitgit.Service{Data: locations.GetBaseDir(locations.DataBaseDir), Config: s.cfg, History: s.history, Ready: s.starlitReady}
 	return localGitHandler(s, reviews.Run, func(q starlitgit.Request) bool {
 		return q.Action == "publish" || q.Action == "recover"
 	})

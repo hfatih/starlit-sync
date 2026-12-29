@@ -13,6 +13,7 @@ import (
 	"io"
 	iofs "io/fs"
 	"os"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -77,7 +78,7 @@ func blobID(data []byte, hexLength int) string {
 	return fmt.Sprintf("%x", digest.Sum(nil))
 }
 
-func (a *archive) files(ctx context.Context, f folder) ([]string, int, error) {
+func (a *archive) files(ctx context.Context, f folder, previous map[string]string) ([]string, []string, int, error) {
 	var paths []string
 	skipped := 0
 	seen := make(map[string]string)
@@ -123,8 +124,52 @@ func (a *archive) files(ctx context.Context, f folder) ([]string, int, error) {
 		paths = append(paths, path)
 		return nil
 	})
-	sort.Strings(paths)
-	return paths, skipped, err
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	// Reuse the case-conflict index. A case-only rename must still remove
+	// the original spelling before the new entry is written.
+	var removed []string
+	for name := range previous {
+		if seen[fs.UnicodeLowercaseNormalized(name)] != name {
+			removed = append(removed, name)
+		}
+	}
+	return paths, removed, skipped, nil
+}
+
+func changedPath(name string, changed map[string]bool) bool {
+	for name != "." {
+		if changed[name] {
+			return true
+		}
+		name = path.Dir(name)
+	}
+	return false
+}
+
+// The buffered header of an unchanged scan never reaches the filesystem.
+type captureStream struct {
+	dir  string
+	file *os.File
+}
+
+func (s *captureStream) Write(b []byte) (int, error) {
+	if s.file == nil {
+		f, err := os.CreateTemp(s.dir, "capture-")
+		if err != nil {
+			return 0, err
+		}
+		s.file = f
+	}
+	return s.file.Write(b)
+}
+
+func (s *captureStream) discard() {
+	if s.file != nil {
+		s.file.Close()
+		os.Remove(s.file.Name())
+	}
 }
 
 // Restrict small batches to literal paths. Leave room for Git's options and
@@ -179,40 +224,31 @@ func (h *History) checkpoint(ctx context.Context, a *archive, f folder, changed 
 		return 0, err
 	}
 	paths := existingEdits(f, previous, changed)
-	reconcile := len(paths) == 0
-	if reconcile {
+	var removed []string
+	if len(paths) == 0 {
 		if len(lookup) > 0 {
 			previous, err = a.tree(ctx, head)
 			if err != nil {
 				return 0, err
 			}
 		}
-		paths, skipped, err = a.files(ctx, f)
+		paths, removed, skipped, err = a.files(ctx, f, previous)
 		if err != nil {
 			return 0, err
 		}
 	}
-	tmp, err := os.CreateTemp(a.dir, "capture-")
-	if err != nil {
-		return 0, err
-	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
+	tmp := &captureStream{dir: a.dir}
+	defer tmp.discard()
 	w := bufio.NewWriter(tmp)
 	fmt.Fprintf(w, "commit %s\ncommitter Starlit Sync <local@starlit.invalid> %d +0000\ndata %d\n%s\n", historyRef, time.Now().Unix(), len(title), title)
 	if head != "" {
 		fmt.Fprintf(w, "from %s\n", head)
 	}
-	dirty := head == ""
-	if reconcile {
-		// Inherit unchanged paths from the parent. Delete missing paths first
-		// so conversions between files and directories work in either direction.
-		for path := range previous {
-			if i := sort.SearchStrings(paths, path); i == len(paths) || paths[i] != path {
-				dirty = true
-				fmt.Fprintf(w, "D %s\n", strconv.Quote(path))
-			}
-		}
+	dirty := head == "" || len(removed) != 0
+	// Delete first so conversions between files and directories work in
+	// either direction.
+	for _, name := range removed {
+		fmt.Fprintf(w, "D %s\n", strconv.Quote(name))
 	}
 	buf := []byte{}
 	for _, path := range paths {
@@ -220,7 +256,7 @@ func (h *History) checkpoint(ctx context.Context, a *archive, f folder, changed 
 			return 0, ctx.Err()
 		}
 		oid := previous[path]
-		if oid != "" && len(changed) > 0 && !changed[path] {
+		if oid != "" && len(changed) > 0 && !changedPath(path, changed) {
 			continue
 		}
 		buf, _, _, err = f.readInto(path, maxBatch, buf, true)
@@ -247,7 +283,7 @@ func (h *History) checkpoint(ctx context.Context, a *archive, f folder, changed 
 	if err = w.Flush(); err != nil {
 		return 0, err
 	}
-	if _, err = tmp.Seek(0, io.SeekStart); err != nil {
+	if _, err = tmp.file.Seek(0, io.SeekStart); err != nil {
 		return 0, err
 	}
 	// Do not import a long scan under an outdated set of exclusions or
@@ -255,6 +291,6 @@ func (h *History) checkpoint(ctx context.Context, a *archive, f folder, changed 
 	if err := h.verifyCapture(a, f); err != nil {
 		return 0, err
 	}
-	_, err = a.runReader(ctx, tmp, "fast-import", "--quiet", "--done")
+	_, err = a.runReader(ctx, tmp.file, "fast-import", "--quiet", "--done")
 	return skipped, err
 }

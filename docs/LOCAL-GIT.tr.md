@@ -6,6 +6,8 @@ Test sunucusunda değişen satırları veya dosyaları seç, incele ve onayladı
 
 ## PR açmadan otomatik Git yedekleri
 
+Etkin bir yedekleme başarısız olduğunda Starlit bekleme süresini 5 saniyeden başlayarak her hatada iki katına çıkarır. Üst sınır 60 saniyedir. Sıradaki taramada klasörün tamamını kontrol eder. Disk yeniden bağlandığında dosyayı tekrar düzenlemen gerekmez. Yedek ekranını yenileyerek son başarılı kontrolü ve planlanan yeniden deneme saatini görebilirsin. Kesinti sırasında aynı dosyanın üzerine yazılan ara sürümler geri getirilemez.
+
 1. Yedekleme bilgisayarında `git --version` çalışmalı. Windows’ta `K:\FivemYedek` erişilebilir ve yazılabilir olmalı. Starlit başka bir sürücüye geçmez. Arşiv yolu **Yedek konumu** altında görünür.
 2. **Yerel Git** ekranında yalnızca **Test klasörü** seç. **Git yedekleri → Aç ve ilk yedeği al** ile ilk kaydı oluştur. Canlı klasörü seçmen veya PR açman gerekmez. Yeni bir klasör için ayrıca etkinleştir. Otomatik yedekleme çift yönlü ve yalnız al türündeki yerel test klasörlerinde çalışır.
 3. İlk kaydı gördükten sonra tarayıcıyı kapatabilirsin. Starlit çalışırken Syncthing'in yerel veya uzak değişiklik bildirimlerini iki saniyelik aralıklarla toplar. Başlangıçta ve beş dakikada bir tam tarama yapar. Birbirini hızla izleyen kayıtlar tek sürümde birleşebilir. Önemli bir düzenlemeden önce **Şimdi yedekle** düğmesini kullan. İçerik aynıysa yeni kayıt eklenmez. Geçmişi yenilemek için üstteki yenileme düğmesine bas.
@@ -50,6 +52,8 @@ Testte `server.cfg` içinde yan yana beş ayar değişti. Bir de `bekle.lua` dü
 6. **Aktarıldı** yerel gönderim klasörünün doğrulandığını gösterir. Karşı cihazın çevrimiçi olduğunu ve eşitlemenin tamamlandığını Starlit’in cihaz panelinden kontrol et. Syncthing dosyaları ayrı ayrı iletir. Sunucuyu yeniden başlatma veya çok dosyalı değişiklikleri tek anda etkinleştirme bu işlemin parçası değildir.
 
 ## Geri alma ve yarım kalan işlemler
+
+Starlit başlangıçta yerel kurtarma kayıtlarını kontrol eder. Bir kayıtla eşleşen gönderim klasörü kurtarma tamamlanana kadar duraklatılmış kalır. Eşitlemeyi elle başlatmak için kurtarma kaydını silme. Önceki sürümlerden kalan bir kayıt için test ve gönderim klasörlerinin eski yollarına erişmek gerekebilir. Arşiv okunamıyorsa özgün arşivi ve inceleme dosyasını birlikte doğrula. Starlit dışında aynı dizini eşitleyen bir hizmet bu kilide uymaz.
 
 Kurtarma öncesinde alıcı cihazların ilk gönderimdeki cihazlarla aynı olduğunu kontrol et. Git dalı veya dosyalardan biri beklenmedik biçimde değişmişse Starlit kurtarmaya başlamaz. Sorun çözülene kadar gönderim klasörünü duraklatılmış tut.
 

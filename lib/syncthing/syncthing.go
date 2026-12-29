@@ -252,6 +252,10 @@ func (a *App) startup() error {
 		return err
 	}
 
+	history := starlitgit.NewHistory(locations.GetBaseDir(locations.DataBaseDir), a.cfg, a.evLogger)
+	if err := history.ProtectReleases(); err != nil {
+		return fmt.Errorf("protecting interrupted releases: %w", err)
+	}
 	keyGen := protocol.NewKeyGenerator()
 	m := model.NewModel(a.cfg, a.myID, a.sdb, protectedFiles, a.evLogger, keyGen)
 	a.Internals = newInternals(m)
@@ -300,7 +304,6 @@ func (a *App) startup() error {
 
 	// GUI
 
-	history := starlitgit.NewHistory(locations.GetBaseDir(locations.DataBaseDir), a.cfg, a.evLogger)
 	a.mainService.Add(history)
 	if err := a.setupGUI(m, defaultSub, diskSub, discoveryManager, connectionsService, usageReportingSvc, slogutil.ErrorRecorder, slogutil.GlobalRecorder, miscDB, history); err != nil {
 		slog.Error("Failed to start API", slogutil.Error(err))

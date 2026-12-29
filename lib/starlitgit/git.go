@@ -37,6 +37,12 @@ func (g repository) command(ctx context.Context, input io.Reader, args ...string
 	cmd := exec.CommandContext(ctx, g.binary, append(opts, args...)...)
 	cmd.Dir = g.dir
 	cmd.Env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_TERMINAL_PROMPT=0", "GIT_LITERAL_PATHSPECS=1", "GIT_NO_REPLACE_OBJECTS=1", "LC_ALL=C"}
+	// An unavailable archive must never resolve to a parent repository or
+	// trigger a lazy fetch from a configured promisor remote.
+	cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=")
+	if args[0] != "init" {
+		cmd.Env = append(cmd.Env, "GIT_DIR="+g.dir)
+	}
 	for _, key := range []string{"PATH", "SystemRoot", "TEMP", "TMP", "TMPDIR"} {
 		if v := os.Getenv(key); v != "" {
 			cmd.Env = append(cmd.Env, key+"="+v)

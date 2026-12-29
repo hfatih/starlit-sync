@@ -1,0 +1,165 @@
+// Copyright (C) 2026 The Starlit Sync Authors. MPL-2.0.
+package starlitgit
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/syncthing/syncthing/lib/config"
+)
+
+// Keep Syncthing's ordinary resume and bulk configuration paths from sending
+// an interrupted batch. The board is the only durable source of truth.
+type releaseHolds struct {
+	mu    sync.RWMutex
+	pairs map[string]heldPair
+}
+
+type heldPair struct{ test, live string }
+
+func (r *releaseHolds) held(key string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	_, held := r.pairs[key]
+	return held
+}
+
+func (r *releaseHolds) String() string                                     { return "local Git recovery" }
+func (r *releaseHolds) CommitConfiguration(_, _ config.Configuration) bool { return true }
+
+func (r *releaseHolds) set(key string, pair heldPair) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if pair.live == "" {
+		delete(r.pairs, key)
+		return
+	}
+	if r.pairs == nil {
+		r.pairs = make(map[string]heldPair)
+	}
+	r.pairs[key] = pair
+}
+
+func (r *releaseHolds) VerifyConfiguration(from, to config.Configuration) error {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, pair := range r.pairs {
+		for _, id := range []string{pair.test, pair.live} {
+			old, _, existed := from.Folder(id)
+			next, _, ok := to.Folder(id)
+			if (id == pair.live && ok && !next.Paused) ||
+				(existed && (!ok || old.Path != next.Path || old.Type != next.Type || old.FilesystemType != next.FilesystemType || old.MarkerName != next.MarkerName)) {
+				return errors.New("Recover the interrupted release first")
+			}
+		}
+	}
+	return nil
+}
+
+func reviewKey(test, source, live, target string) string {
+	return sum([]byte(strings.Join([]string{test, source, live, target}, "\x00")))[:32]
+}
+
+// Older journals used only the directory key. Resolve them once at startup.
+func legacyPair(key string, folders map[string]config.FolderConfiguration) heldPair {
+	paths := make(map[string]string)
+	for id, f := range folders {
+		if f.FilesystemType == config.FilesystemTypeBasic {
+			if path, err := realPath(f.Filesystem().URI()); err == nil {
+				paths[id] = path
+			}
+		}
+	}
+	for live, target := range paths {
+		if folders[live].Type != config.FolderTypeSendOnly {
+			continue
+		}
+		for test, source := range paths {
+			if reviewKey(test, source, live, target) == key {
+				return heldPair{test, live}
+			}
+		}
+	}
+	return heldPair{}
+}
+
+// ProtectReleases must run before the model starts any folders. Never
+// automatically recover files or resume a folder on application startup.
+func (h *History) ProtectReleases() error {
+	home := filepath.Join(h.data, "starlit-reviews")
+	if info, err := os.Lstat(home); err == nil && !info.IsDir() {
+		return errors.New("Invalid Git storage directory")
+	}
+	dirs, err := os.ReadDir(home)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	targets := make(map[string]bool)
+	for _, d := range dirs {
+		key := d.Name()
+		if !d.IsDir() || len(key) != 32 {
+			continue
+		}
+		if _, err := hex.DecodeString(key); err != nil {
+			continue
+		}
+		name := filepath.Join(home, key, "reviews.json")
+		info, err := os.Lstat(name)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		var board struct {
+			Pending *Journal `json:"pending"`
+		}
+		var raw []byte
+		if err == nil && info.Mode().IsRegular() {
+			raw, err = os.ReadFile(name)
+		}
+		// An unreadable board could contain an active journal. If its key
+		// identifies a configured pair, keep that destination paused.
+		var pair heldPair
+		if err != nil || json.Unmarshal(raw, &board) != nil {
+			slog.Warn("Unreadable local review board. Check paused releases.", "board", key)
+		} else if board.Pending == nil {
+			continue
+		} else {
+			pair = heldPair{board.Pending.Test, board.Pending.Live}
+		}
+		if pair.live == "" {
+			pair = legacyPair(key, h.cfg.Folders())
+		}
+		if pair.live == "" {
+			slog.Warn("Cannot identify interrupted release. Keep the folder paused.", "board", key)
+			continue
+		}
+		h.holds.set(key, pair)
+		targets[pair.live] = true
+	}
+	h.cfg.Subscribe(&h.holds)
+	if len(targets) == 0 {
+		return nil
+	}
+	changed := false
+	waiter, err := h.cfg.Modify(func(cfg *config.Configuration) {
+		for i, f := range cfg.Folders {
+			if targets[f.ID] && !f.Paused {
+				cfg.Folders[i].Paused = true
+				changed = true
+			}
+		}
+	})
+	if err != nil {
+		return err
+	}
+	waiter.Wait()
+	if !changed {
+		return nil
+	}
+	return h.cfg.Save()
+}
